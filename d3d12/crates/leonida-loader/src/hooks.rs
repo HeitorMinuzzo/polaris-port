@@ -577,7 +577,7 @@ unsafe fn apply_all(base: usize, patches: &[OwnedPatch]) -> usize {
     let there = |p: &OwnedPatch| {
         // SAFETY: the offset is inside the mapped image of this exact build; only read here.
         let now = unsafe { std::slice::from_raw_parts((base + p.rva) as *const u8, p.expect.len()) };
-        now == p.expect && p.new.len() == p.expect.len()
+        now == p.expect && p.new.len() <= p.expect.len()
     };
     if let Some(missing) = patches.iter().find(|p| !there(p)) {
         tracing::warn!(what = missing.what, "hooks skipped, all that go with it too: the bytes are not the expected ones");
@@ -644,7 +644,8 @@ pub(crate) unsafe fn apply(base: usize, p: &Patch<'_>) -> bool {
     let at = (base + p.rva) as *mut u8;
     // SAFETY: the offset is inside the mapped image of this exact build (.text, or .rdata for the mode table).
     let now = unsafe { std::slice::from_raw_parts(at, p.expect.len()) };
-    if now != p.expect || p.new.len() != p.expect.len() {
+    // `new` may be shorter than the bytes checked (a byte patch of `LEONIDA_PATCH` checks more than it writes).
+    if now != p.expect || p.new.len() > p.expect.len() {
         tracing::warn!(what = p.what, "hook skipped: the bytes are not the expected ones");
         return false;
     }
@@ -663,9 +664,82 @@ pub(crate) unsafe fn apply(base: usize, p: &Patch<'_>) -> bool {
     true
 }
 
+/// Environment variable for byte patches of the title's executable: `rva=newhex:expectedhex`, separated by commas.
+pub(crate) const PATCH_ENV: &str = "LEONIDA_PATCH";
+
+/// Parses [`PATCH_ENV`]'s value: each patch is `rva=newhex:expectedhex` (the RVA in hex, `0x` optional), written
+/// only where the image holds the expected bytes; `new` may be shorter than them (the rest is checked, not written).
+/// Unlike bymsec/victory-rx580's `VICTORY_PATCH`, from which this comes (taken there from
+/// LilBigJP/ztrx-ps5-save-import, GPL-3.0-or-later), the expected bytes are required.
+fn parse_patches(value: &str) -> Result<Vec<OwnedPatch>, String> {
+    fn hex(text: &str) -> Result<Vec<u8>, String> {
+        let text = text.trim();
+        if text.is_empty() || !text.len().is_multiple_of(2) {
+            return Err(format!("`{text}` is not whole bytes in hex"));
+        }
+        (0..text.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&text[i..i + 2], 16).map_err(|_| format!("`{text}` is not hex")))
+            .collect()
+    }
+    value
+        .split(',')
+        .map(str::trim)
+        .filter(|one| !one.is_empty())
+        .map(|one| {
+            let (at, bytes) = one.split_once('=').ok_or_else(|| format!("`{one}` has no `=`"))?;
+            let at = at.trim();
+            let rva = usize::from_str_radix(at.strip_prefix("0x").unwrap_or(at), 16)
+                .map_err(|_| format!("`{at}` is not an RVA in hex"))?;
+            let (new, expect) =
+                bytes.split_once(':').ok_or_else(|| format!("`{one}` has no `:expected` bytes"))?;
+            let (new, expect) = (hex(new)?, hex(expect)?);
+            if new.len() > expect.len() {
+                return Err(format!("`{one}` writes more bytes than it checks"));
+            }
+            Ok(OwnedPatch { what: "byte patch (LEONIDA_PATCH)", rva, expect, new })
+        })
+        .collect()
+}
+
+/// Applies the byte patches of [`PATCH_ENV`] to the image mapped at `base`, all of them or (when one is malformed,
+/// outside the image or does not find its bytes) none. Returns how many were written.
+///
+/// # Safety
+/// As `disarm_watchdog`; `size_of_image` is the mapped image's.
+pub(crate) unsafe fn byte_patches(base: usize, size_of_image: usize) -> usize {
+    let Ok(value) = std::env::var(PATCH_ENV) else { return 0 };
+    let patches = match parse_patches(&value) {
+        Ok(patches) => patches,
+        Err(why) => {
+            tracing::warn!("{PATCH_ENV} not applied: {why}");
+            return 0;
+        }
+    };
+    if let Some(out) = patches.iter().find(|p| p.rva.saturating_add(p.expect.len()) > size_of_image) {
+        tracing::warn!(rva = format_args!("{:#x}", out.rva), "{PATCH_ENV} not applied: a patch is outside the image");
+        return 0;
+    }
+    // SAFETY: forwarded; every patch lies inside the mapped image.
+    unsafe { apply_all(base, &patches) }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn byte_patches_are_read_with_their_expected_bytes() {
+        let patches = parse_patches(" 0x28d0d60=31c0c3:ffc9f7c1, 1c9bea0=00000043:0000a040 ,").unwrap();
+        assert_eq!(patches.len(), 2);
+        assert_eq!((patches[0].rva, &patches[0].new[..]), (0x28d0d60, &[0x31, 0xc0, 0xc3][..]));
+        assert_eq!(patches[0].expect, [0xff, 0xc9, 0xf7, 0xc1]);
+        assert_eq!((patches[1].rva, &patches[1].expect[..]), (0x1c9bea0, &[0, 0, 0xa0, 0x40][..]));
+        assert!(parse_patches("").unwrap().is_empty());
+        for wrong in ["0x10=90", "0x10", "zz=90:90", "0x10=9:90", "0x10=9090:90", "0x10=90:", "0x10=gg:90"] {
+            assert!(parse_patches(wrong).is_err(), "{wrong}");
+        }
+    }
 
     #[test]
     fn the_watchdog_is_quieted_unless_told_not_to() {

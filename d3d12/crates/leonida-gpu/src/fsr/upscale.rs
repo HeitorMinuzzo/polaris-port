@@ -370,9 +370,14 @@ pub(crate) fn record(
     states: [u32; 4],
 ) -> bool {
     let mut guard = STATE.lock().unwrap_or_else(|e| e.into_inner());
-    let s = guard.get_or_insert_with(|| {
-        let dir = super::dir();
-        let ffx = match load(&dir, device) {
+    let s = guard.get_or_insert_with(|| State::open(&super::dir(), device));
+    record_in(s, device, list, inputs, states)
+}
+
+impl State {
+    /// AMD's upscaler from `dir`, or none (with a warning) if it cannot serve.
+    fn open(dir: &Path, device: &ID3D12Device) -> State {
+        let ffx = match load(dir, device) {
             Ok(ffx) => {
                 tracing::info!(folder = %dir.display(), provider = ffx.provider.1, "FSR upscaling: AMD's PC upscaler loaded (signature valid); the title's upscale is FSR");
                 Some(ffx)
@@ -383,7 +388,17 @@ pub(crate) fn record(
             }
         };
         State { ffx, made: None, retired: Vec::new(), upscales: 0 }
-    });
+    }
+}
+
+/// [`record`] with the state given.
+fn record_in(
+    s: &mut State,
+    device: &ID3D12Device,
+    list: &ID3D12GraphicsCommandList,
+    inputs: &crate::list::UpscaleInputs<'_>,
+    states: [u32; 4],
+) -> bool {
     let Some(ffx) = s.ffx.as_ref() else { return false };
     s.upscales += 1;
     reap(ffx, &mut s.retired, s.upscales);
@@ -481,5 +496,172 @@ mod tests {
     fn the_dispatch_has_the_sdks_layout() {
         assert_eq!(size_of::<Resource>(), 48);
         assert_eq!(std::mem::offset_of!(DispatchUpscale, resources), 0x18);
+    }
+
+    /// An f16's value.
+    fn half(bits: u16) -> f32 {
+        let (sign, exp, frac) = ((bits >> 15) as i32, ((bits >> 10) & 0x1f) as i32, f32::from(bits & 0x3ff));
+        let v = match exp {
+            0 => frac * 2f32.powi(-24),
+            31 => f32::INFINITY,
+            e => (1.0 + frac / 1024.0) * 2f32.powi(e - 15),
+        };
+        if sign == 1 { -v } else { v }
+    }
+
+    /// AMD's upscaler on this machine's card, end to end: loaded from `LEONIDA_FIDELITYFX_DIR` (signature checked),
+    /// its provider chosen, a context made, the upscale of a flat colour from 1280x720 to 1920x1080 recorded through
+    /// [`record_in`] and run, and the output's middle read back as that colour. It shows the structures are the
+    /// SDK's: a wrong layout is refused, or writes nothing.
+    /// `$env:LEONIDA_FIDELITYFX_DIR='<folder>'; cargo test -p leonida-gpu -- --ignored fsr_upscales --nocapture`
+    #[test]
+    #[ignore = "needs a card and AMD's signed amd_fidelityfx_upscaler_dx12.dll"]
+    fn fsr_upscales_a_flat_colour_on_this_card() {
+        use windows::Win32::Graphics::Direct3D::D3D_FEATURE_LEVEL_12_0;
+        let Some(dir) = std::env::var_os("LEONIDA_FIDELITYFX_DIR") else {
+            eprintln!("LEONIDA_FIDELITYFX_DIR is not set: nothing to test");
+            return;
+        };
+        const COLOUR: [f32; 4] = [0.5, 0.25, 0.125, 1.0];
+        // SAFETY: a device, textures and a list of the test's own, used on this thread; the list is waited for.
+        unsafe {
+            let mut device: Option<ID3D12Device> = None;
+            D3D12CreateDevice(None, D3D_FEATURE_LEVEL_12_0, &mut device).expect("a D3D12 device");
+            let device = device.expect("a device");
+            let mut s = State::open(Path::new(&dir), &device);
+            let provider = s.ffx.as_ref().map(|f| f.provider.1.clone()).expect("AMD's upscaler loads and offers FSR 3.1 here");
+            println!("FSR provider: {provider}");
+            let texture = |w: u32, h: u32, format: DXGI_FORMAT, flags: D3D12_RESOURCE_FLAGS, state: D3D12_RESOURCE_STATES| {
+                let mut r: Option<ID3D12Resource> = None;
+                device
+                    .CreateCommittedResource(
+                        &D3D12_HEAP_PROPERTIES { Type: D3D12_HEAP_TYPE_DEFAULT, ..Default::default() },
+                        D3D12_HEAP_FLAG_NONE,
+                        &D3D12_RESOURCE_DESC {
+                            Dimension: D3D12_RESOURCE_DIMENSION_TEXTURE2D,
+                            Width: u64::from(w),
+                            Height: h,
+                            DepthOrArraySize: 1,
+                            MipLevels: 1,
+                            Format: format,
+                            SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+                            Flags: flags,
+                            ..Default::default()
+                        },
+                        state,
+                        None,
+                        &mut r,
+                    )
+                    .expect("a texture");
+                r.expect("a texture")
+            };
+            let colour = texture(1280, 720, DXGI_FORMAT_R16G16B16A16_FLOAT, D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET, D3D12_RESOURCE_STATE_RENDER_TARGET);
+            let depth = texture(1280, 720, DXGI_FORMAT_R32_FLOAT, D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+            let motion = texture(1280, 720, DXGI_FORMAT_R16G16_FLOAT, D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+            let output =
+                texture(1920, 1080, DXGI_FORMAT_R16G16B16A16_FLOAT, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+            let mut readback: Option<ID3D12Resource> = None;
+            device
+                .CreateCommittedResource(
+                    &D3D12_HEAP_PROPERTIES { Type: D3D12_HEAP_TYPE_READBACK, ..Default::default() },
+                    D3D12_HEAP_FLAG_NONE,
+                    &D3D12_RESOURCE_DESC {
+                        Dimension: D3D12_RESOURCE_DIMENSION_BUFFER,
+                        Width: 256,
+                        Height: 1,
+                        DepthOrArraySize: 1,
+                        MipLevels: 1,
+                        SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+                        Layout: D3D12_TEXTURE_LAYOUT_ROW_MAJOR,
+                        ..Default::default()
+                    },
+                    D3D12_RESOURCE_STATE_COPY_DEST,
+                    None,
+                    &mut readback,
+                )
+                .expect("a read-back buffer");
+            let readback = readback.expect("a read-back buffer");
+            let queue: ID3D12CommandQueue =
+                device.CreateCommandQueue(&D3D12_COMMAND_QUEUE_DESC { Type: D3D12_COMMAND_LIST_TYPE_DIRECT, ..Default::default() }).expect("a queue");
+            let allocator: ID3D12CommandAllocator = device.CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT).expect("an allocator");
+            let list: ID3D12GraphicsCommandList = device.CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, &allocator, None).expect("a list");
+            // The flat colour.
+            let heap: ID3D12DescriptorHeap = device
+                .CreateDescriptorHeap(&D3D12_DESCRIPTOR_HEAP_DESC { Type: D3D12_DESCRIPTOR_HEAP_TYPE_RTV, NumDescriptors: 1, ..Default::default() })
+                .expect("a view heap");
+            let rtv = heap.GetCPUDescriptorHandleForHeapStart();
+            device.CreateRenderTargetView(&colour, None, rtv);
+            list.ClearRenderTargetView(rtv, &COLOUR, None);
+            list.ResourceBarrier(&[crate::host::transition(&colour, D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE)]);
+            let inputs = crate::list::UpscaleInputs {
+                colour: &colour,
+                depth: Some(&depth),
+                motion: Some(&motion),
+                exposure: None,
+                output: &output,
+                jitter: [0.0, 0.0],
+                motion_scale: [1280.0, 720.0],
+                render: [1280, 720],
+                reset: true,
+                pre_exposure: 1.0,
+                near: 1000.0,
+                far: 0.1,
+                frame_ms: 16.7,
+            };
+            let read = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE.0 as u32;
+            assert!(record_in(&mut s, &device, &list, &inputs, [read, read, read, 0]), "the upscale is recorded");
+            // The output's middle pixel.
+            list.ResourceBarrier(&[crate::host::transition(&output, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_COPY_SOURCE)]);
+            let to = D3D12_TEXTURE_COPY_LOCATION {
+                pResource: std::mem::transmute_copy(&readback),
+                Type: D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT,
+                Anonymous: D3D12_TEXTURE_COPY_LOCATION_0 {
+                    PlacedFootprint: D3D12_PLACED_SUBRESOURCE_FOOTPRINT {
+                        Offset: 0,
+                        Footprint: D3D12_SUBRESOURCE_FOOTPRINT {
+                            Format: DXGI_FORMAT_R16G16B16A16_FLOAT,
+                            Width: 1,
+                            Height: 1,
+                            Depth: 1,
+                            RowPitch: 256,
+                        },
+                    },
+                },
+            };
+            let from = D3D12_TEXTURE_COPY_LOCATION {
+                pResource: std::mem::transmute_copy(&output),
+                Type: D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX,
+                Anonymous: D3D12_TEXTURE_COPY_LOCATION_0 { SubresourceIndex: 0 },
+            };
+            let middle = D3D12_BOX { left: 960, top: 540, front: 0, right: 961, bottom: 541, back: 1 };
+            list.CopyTextureRegion(&to, 0, 0, 0, &from, Some(&middle));
+            list.Close().expect("the list closes");
+            queue.ExecuteCommandLists(&[Some(list.cast().expect("a list"))]);
+            let fence: ID3D12Fence = device.CreateFence(0, D3D12_FENCE_FLAG_NONE).expect("a fence");
+            queue.Signal(&fence, 1).expect("a signal");
+            let start = std::time::Instant::now();
+            while fence.GetCompletedValue() < 1 {
+                assert!(start.elapsed().as_secs() < 10, "the card finished the upscale");
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            assert!(device.GetDeviceRemovedReason().is_ok(), "the device is still there");
+            let mut data = std::ptr::null_mut();
+            readback.Map(0, None, Some(&mut data)).expect("the read-back maps");
+            let bits = std::slice::from_raw_parts(data.cast::<u16>(), 4);
+            let got = [half(bits[0]), half(bits[1]), half(bits[2]), half(bits[3])];
+            readback.Unmap(0, None);
+            println!("FSR output's middle: {got:?} (the colour was {COLOUR:?})");
+            // Automatic exposure and FSR's own tone handling may move it a little, never far.
+            for (g, c) in got.iter().zip(COLOUR).take(3) {
+                assert!((g - c).abs() < c * 0.25 + 0.02, "the output is the flat colour: {got:?}");
+            }
+            if let Some(ffx) = s.ffx.as_ref() {
+                s.upscales += RETIRED_UPSCALES;
+                if let Some(m) = s.made.take() {
+                    s.retired.push((m.context, 0));
+                }
+                reap(ffx, &mut s.retired, s.upscales);
+            }
+        }
     }
 }

@@ -74,6 +74,9 @@ trabalho da placa, com o perfil Series S e resolução dinâmica a partir de 540
 | `-StreamBound` | copia os vértices só até a próxima textura: menos memória de vídeo, mas um erro aparece como modelos deformados |
 | `-Fsr` | o AMD FSR 3.1 faz a imagem de 1080 linhas no lugar do upscaler do jogo (ver abaixo) |
 | `-Fsr -FsrFrom 540` | a altura de onde o FSR parte (720 por padrão, o modo qualidade; 540 é o modo desempenho) |
+| `-Patches lowest` | qualidade reduzida escrita no código do jogo em memória: `low` (padrão) baixa volumétricos, distância de detalhe, árvores, água, reflexos e terreno; `lowest` tira também as sombras do sol; `none` deixa como o jogo define. Os arquivos em disco não são tocados, e nada é escrito se algum trecho não tiver os bytes esperados |
+| `-Skip balanced` | grupos de passadas deixadas de fora ([lista](d3d12/scripts/skip/README.md)): `bvhskin,killfx` por padrão; `balanced` tira também nuvens, neblina, sombras distantes, sangue e partículas de impacto; `none` não tira nada |
+| `-TitleHighest as-set` | a prioridade das threads "mais altas" do jogo (-1 por padrão, abaixo do normal: em 6 núcleos elas ocupavam todos e travavam as threads que o quadro espera) |
 | `-DryRun` | mostra as configurações que seriam usadas e para |
 
 O `-Fsr` precisa da DLL assinada da AMD, `amd_fidelityfx_upscaler_dx12.dll` (FidelityFX SDK 2.x, pasta `signedbin`,
@@ -96,6 +99,12 @@ programas.
 - `leonida-gpu`: `LEONIDA_STREAM_BOUND` e `LEONIDA_LOOSE_READ`, economias de memória vindas do foxhound.
 - `leonida-gpu`: AMD FSR 3.1 no lugar do upscale do jogo (`LEONIDA_UPSCALE=fsr`, `fsr/upscale.rs`, do foxhound),
   para placas sem DLSS; também entra quando o DLSS foi pedido e não pôde rodar.
+- Do [bymsec/victory-rx580](https://github.com/bymsec/victory-rx580), feito para a RX 580:
+  - `leonida-loader`: `LEONIDA_PATCH`, trechos de bytes escritos na imagem do jogo em memória, cada um conferido
+    contra os bytes esperados (a ideia vem de LilBigJP/ztrx-ps5-save-import; os ajustes de qualidade, do
+    ToLIManl/VIctory-Hydra);
+  - `leonida-gpu`: `LEONIDA_SKIP_FILE`, listas de passadas deixadas de fora (`d3d12/scripts/skip`);
+  - `leonida-hle`: `LEONIDA_TITLE_HIGHEST`, a prioridade das threads mais altas do jogo.
 - `d3d12/scripts/play-polaris.ps1`: o iniciador para PCs simples.
 
 Todas as opções estão em [d3d12/docs/switches.md](d3d12/docs/switches.md).
@@ -109,6 +118,9 @@ Este projeto é um fork e continua o trabalho de muita gente, sob a mesma licen�
 - O projeto de onde este fork foi tirado: [ProjectLeonida/mandy](https://github.com/ProjectLeonida/mandy).
 - [readmet3xt-lab/foxhound](https://github.com/readmet3xt-lab/foxhound) e [srmooon/sixmoon](https://github.com/srmooon/sixmoon):
   as ideias de economia de memória e de prioridade de threads trazidas na etapa 2.
+- [bymsec/victory-rx580](https://github.com/bymsec/victory-rx580): os patches de qualidade, as listas de passadas e a
+  prioridade das threads para a RX 580; e, através dele, [ToLIManl/VIctory-Hydra](https://github.com/ToLIManl/VIctory-Hydra)
+  e [LilBigJP/ztrx-ps5-save-import](https://github.com/LilBigJP/ztrx-ps5-save-import).
 - [Mesa](https://gitlab.freedesktop.org/mesa/mesa), [LLVM](https://llvm.org/),
   [SPIRV-Tools](https://github.com/KhronosGroup/SPIRV-Tools), [libHttpClient](https://github.com/microsoft/libHttpClient)
   e [rpf9-explorer](https://github.com/breadbbbb/rpf9-explorer), usados como referência ou como código de terceiros.

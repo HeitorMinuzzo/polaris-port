@@ -425,11 +425,36 @@ fn title_priority(asked: i32) -> i32 {
     }
 }
 
-/// [`title_priority`].
+/// A title thread that asks for "highest" gets `most` instead.
+fn highest_at(asked: i32, most: i32) -> i32 {
+    const HIGHEST: i32 = 2;
+    if asked == HIGHEST { most } else { asked }
+}
+
+/// `LEONIDA_TITLE_HIGHEST=<-2..1>`: the priority the title's "highest" threads run at (unset: as the title sets
+/// them). Six or seven of its job threads are, and they keep polling for jobs: on a processor with six cores they
+/// hold all of them, and the thread that submits (above normal) and the list threads (normal), which the frame waits
+/// for, run when the host's scheduler takes pity, every four seconds or so.
+///
+/// Ported from bymsec/victory-rx580 (`VICTORY_TITLE_HIGHEST`, GPL-3.0, as this), measured there on an RX 580 with
+/// an i5-9600K (six cores): frozen log lines (over 600 ms) 22 of 32 before, 0 of 300 and 0 of 319 with -1.
+fn title_highest() -> Option<i32> {
+    static MOST: std::sync::OnceLock<Option<i32>> = std::sync::OnceLock::new();
+    *MOST.get_or_init(|| parse_title_highest(std::env::var("LEONIDA_TITLE_HIGHEST").ok().as_deref()))
+}
+
+/// [`title_highest`] for a value of `LEONIDA_TITLE_HIGHEST`.
+fn parse_title_highest(value: Option<&str>) -> Option<i32> {
+    let most = value?.trim().parse::<i32>().ok()?;
+    (-2..=1).contains(&most).then_some(most)
+}
+
+/// [`title_priority`] and [`title_highest`].
 pub extern "system" fn SetThreadPriority(thread: *mut c_void, priority: i32) -> i32 {
     static AS_SET: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     let as_set = *AS_SET.get_or_init(|| std::env::var_os("LEONIDA_TITLE_PRIORITIES").is_some_and(|v| v == "0"));
     let priority = if as_set { priority } else { title_priority(priority) };
+    let priority = title_highest().map_or(priority, |most| highest_at(priority, most));
     // SAFETY: the title passes a thread handle.
     unsafe { windows_sys::Win32::System::Threading::SetThreadPriority(thread, priority) }
 }
@@ -699,6 +724,17 @@ mod tests {
         })
         .join()
         .unwrap();
+    }
+
+    /// `LEONIDA_TITLE_HIGHEST` moves only "highest", and only to -2..1.
+    #[test]
+    fn the_titles_highest_threads_can_be_lowered() {
+        assert_eq!([-1, 0, 1, 2, 15].map(|p| highest_at(p, -1)), [-1, 0, 1, -1, 15]);
+        assert_eq!(parse_title_highest(Some(" -1 ")), Some(-1));
+        assert_eq!(parse_title_highest(Some("2")), None);
+        assert_eq!(parse_title_highest(Some("-3")), None);
+        assert_eq!(parse_title_highest(Some("x")), None);
+        assert_eq!(parse_title_highest(None), None);
     }
 
     #[test]

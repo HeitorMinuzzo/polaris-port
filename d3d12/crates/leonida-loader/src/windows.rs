@@ -123,6 +123,12 @@ pub fn load(prepared: &PreparedImage, dir: &Path) -> Result<LoadedImage> {
             "game patches: places changed (60 fps always; {}=1)",
             crate::vipatch::NO_VIGNETTE_ENV
         );
+        // Polaris (after bymsec/victory-rx580): byte patches from LEONIDA_PATCH, each checked against its bytes.
+        // SAFETY: just mapped, and no title code has run.
+        let patched = unsafe { crate::hooks::byte_patches(loaded.base(), loaded.info.size_of_image as usize) };
+        if patched > 0 {
+            tracing::info!(patched, "byte patches ({})", crate::hooks::PATCH_ENV);
+        }
     }
     tracing::info!(
         base = format_args!("{:#x}", loaded.base()),

@@ -890,6 +890,50 @@ fn parse_skip_hashes(value: &str) -> Vec<String> {
         .collect()
 }
 
+/// `LEONIDA_SKIP_FILE=<file>[;<file>...]`: more hashes to leave out, from files of the form of
+/// bymsec/victory-rx580's `rx580/skip` groups (GPL-3.0, as this): one 16-digit hash or more per line, `#` comments.
+/// A `%<n>` line (2 to 15) there makes the hashes after it run one frame in `n`; read once at the start here, so
+/// those run every frame (counted in the log), and `%0` or `%1` makes the next ones left out again.
+#[cfg(all(windows, feature = "diagnostics"))]
+fn read_skip_files(files: &std::ffi::OsStr) -> Vec<String> {
+    let mut hashes = Vec::new();
+    for file in std::env::split_paths(files).filter(|f| !f.as_os_str().is_empty()) {
+        match std::fs::read_to_string(&file) {
+            Ok(text) => {
+                let (left_out, kept) = parse_skip_file(&text);
+                tracing::info!(file = %file.display(), left_out = left_out.len(), kept, "LEONIDA_SKIP_FILE: shaders left out");
+                hashes.extend(left_out);
+            }
+            Err(e) => tracing::warn!(file = %file.display(), error = %e, "LEONIDA_SKIP_FILE: not read"),
+        }
+    }
+    hashes
+}
+
+/// The hashes a skip file leaves out, and how many it would run one frame in some (which run every frame here).
+#[cfg(any(all(windows, feature = "diagnostics"), test))]
+fn parse_skip_file(text: &str) -> (Vec<String>, usize) {
+    let (mut left_out, mut kept, mut every) = (Vec::new(), 0, false);
+    for line in text.lines().map(str::trim) {
+        if line.starts_with('#') {
+            continue;
+        }
+        if let Some(n) = line.strip_prefix('%') {
+            every = n.trim().parse::<u32>().is_ok_and(|n| (2..=15).contains(&n));
+            continue;
+        }
+        let words = line.split(|c: char| !c.is_ascii_alphanumeric());
+        for hash in words.filter(|w| w.len() == 16 && w.bytes().all(|b| b.is_ascii_hexdigit())) {
+            if every {
+                kept += 1;
+            } else {
+                left_out.push(hash.to_ascii_lowercase());
+            }
+        }
+    }
+    (left_out, kept)
+}
+
 #[cfg(all(windows, feature = "diagnostics"))]
 fn skipped_shader(p: &Pipeline) -> Option<&str> {
     // Leonida: a set, not a list. The launcher skips some 1,034 ray-tracing shaders, and every draw and dispatch
@@ -899,7 +943,11 @@ fn skipped_shader(p: &Pipeline) -> Option<&str> {
     static HASHES: OnceLock<std::collections::HashSet<String>> = OnceLock::new();
     let hashes = HASHES.get_or_init(|| {
         let value = std::env::var("LEONIDA_SKIP_PIPELINES").unwrap_or_default();
-        parse_skip_hashes(&value).into_iter().collect()
+        let mut hashes: std::collections::HashSet<String> = parse_skip_hashes(&value).into_iter().collect();
+        if let Some(files) = std::env::var_os("LEONIDA_SKIP_FILE").filter(|v| !v.is_empty()) {
+            hashes.extend(read_skip_files(&files));
+        }
+        hashes
     });
     if hashes.is_empty() {
         return None;
@@ -1395,6 +1443,15 @@ mod tests {
             super::parse_skip_hashes(" 0123456789ABCDEF, 0123456789abcde, xyz, 0011223344556677,"),
             ["0123456789abcdef", "0011223344556677"]
         );
+    }
+
+    /// A skip group file: comments out, hashes anywhere on a line, and those after `%2`..`%15` kept (run).
+    #[test]
+    fn a_skip_file_leaves_out_its_hashes_but_those_of_some_frames() {
+        let text = "# group\n0123456789ABCDEF\n%0\naabbccddeeff0011, 0011223344556677 note\n%4\n1111111111111111\n%1\n2222222222222222\n0123";
+        let (left_out, kept) = super::parse_skip_file(text);
+        assert_eq!(left_out, ["0123456789abcdef", "aabbccddeeff0011", "0011223344556677", "2222222222222222"]);
+        assert_eq!(kept, 1);
     }
 
     use super::*;

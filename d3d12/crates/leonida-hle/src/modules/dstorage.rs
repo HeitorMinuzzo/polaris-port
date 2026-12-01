@@ -325,7 +325,7 @@ struct Files {
 
 impl Files {
     fn new(first: std::fs::File, io: Io) -> Files {
-        let workers = std::thread::available_parallelism().map_or(4, |n| n.get());
+        let workers = workers();
         let others = match io {
             Io::One => 0,
             Io::Overlapped => 1,
@@ -634,18 +634,55 @@ fn scheduler() -> Option<&'static Scheduler> {
         })
         .as_ref()?;
     STARTED.call_once(|| {
-        let workers = std::thread::available_parallelism().map_or(4, |n| n.get());
+        // polaris-port, from readmet3xt-lab/foxhound (`VICTORY_DSTORAGE_WORKERS`,
+        // `VICTORY_DSTORAGE_PRIORITY`, GPL-3.0): as many workers as processors
+        // (`LEONIDA_DSTORAGE_WORKERS=<n>`: that many), below normal priority
+        // (`LEONIDA_DSTORAGE_PRIORITY=<-2..2>`, 0: normal, as before). While a scene streams in
+        // every worker unpacks at once; foxhound measured the threads a frame waits for standing
+        // "woken, not running yet" for 9.5 ms of a 62 ms frame behind them. Below those threads
+        // the workers take the processors no thread of the frame wants, which matters most on a
+        // processor of few cores. The process runs above normal ([`crate::runtime`]), so they
+        // still come before other programs' threads.
+        let workers = workers();
+        let priority = std::env::var("LEONIDA_DSTORAGE_PRIORITY")
+            .ok()
+            .and_then(|v| v.trim().parse::<i32>().ok())
+            .map_or(-1, |p| p.clamp(-2, 2));
         let started = (0..workers)
             .filter(|i| {
                 std::thread::Builder::new()
                     .name(format!("dstorage {i}"))
-                    .spawn(|| work(scheduler))
+                    .spawn(move || {
+                        #[cfg(windows)]
+                        if priority != 0 {
+                            use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority};
+                            // SAFETY: this thread's own priority.
+                            unsafe { SetThreadPriority(GetCurrentThread(), priority) };
+                        }
+                        work(scheduler)
+                    })
                     .is_ok()
             })
             .count();
-        tracing::info!(workers = started, "dstorage: workers");
+        tracing::info!(
+            workers = started,
+            priority,
+            "dstorage: workers (LEONIDA_DSTORAGE_WORKERS, LEONIDA_DSTORAGE_PRIORITY)"
+        );
     });
     Some(scheduler)
+}
+
+/// The number of unpacking workers: `LEONIDA_DSTORAGE_WORKERS=<n>` (more than 0), or one a
+/// processor.
+fn workers() -> usize {
+    static WORKERS: OnceLock<usize> = OnceLock::new();
+    *WORKERS.get_or_init(|| {
+        match std::env::var("LEONIDA_DSTORAGE_WORKERS").ok().and_then(|v| v.trim().parse::<usize>().ok()) {
+            Some(n) if n > 0 => n,
+            _ => std::thread::available_parallelism().map_or(4, |n| n.get()),
+        }
+    })
 }
 
 impl Scheduler {

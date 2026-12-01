@@ -7176,6 +7176,75 @@ pub(crate) fn spans() -> Vec<(u64, u64, bool)> {
 /// The copy of the innermost title buffer holding `[address, address +
 /// len)`, made on first use. A `len` of 0 or 1 is an ask without a length
 /// (a root view: the caller reads on to the copy's end).
+///
+/// `LEONIDA_STREAM_BOUND=1` (off): a root view a program reads its vertex stream through
+/// ([`find_stream`]) is taken as reaching up to the next texture in use, not to the end of
+/// its 4 MiB cell. The title streams a model's vertices in beside its textures, one after
+/// the other: in VIctory-SandBar's measurement half of 8,107 stream addresses lay 85 KB or
+/// less below the next texture, all of them together 692 MB against 2.8 GB of whole windows
+/// (foxhound: about 280 MB less card memory with `LEONIDA_WINDOW_KB=1024`,
+/// `LEONIDA_WINDOW_TAILS=1` and `LEONIDA_LOOSE_READ=1`, the same frame rate). Pays only with
+/// a grid finer than the cell (`LEONIDA_WINDOW_KB`): on the 4 MiB grid a sized ask names its
+/// whole cell all the same. The texture index behind it
+/// ([`crate::texture::next_texture_after`]) is kept only with the switch.
+///
+/// The risk: a stream that really reaches past a texture's start (memory the title reuses
+/// for vertices while the texture resource lives on, a texture placed over a buffer, a
+/// change the index does not hear of) gets a window that ends early, and a shader reading
+/// past it reads zeros: collapsed or exploded geometry. polaris-port: from
+/// readmet3xt-lab/foxhound, itself VIctory-SandBar e4142045 (SandBar-developer); GPL-3.0.
+/// Read once.
+pub(crate) fn stream_bound() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("LEONIDA_STREAM_BOUND").is_some_and(|v| v == "1"))
+}
+
+/// [`find`] for a root shader resource view at `address`, which gives no length: with
+/// [`stream_bound`], up to the next texture in use when one starts within the ask's 4 MiB
+/// cell (64 KiB at least); else an ask without a length, as before.
+pub(crate) fn find_stream(address: u64) -> Option<Arc<Shadow>> {
+    if !stream_bound() {
+        return find(address, 1);
+    }
+    match stream_len(address, |a, limit| {
+        crate::texture::next_texture_after(a as usize, limit as usize).map(|n| n as u64)
+    }) {
+        Some(len) => find(address, len),
+        None => find(address, 1),
+    }
+}
+
+/// The length [`find_stream`] takes at `address`: to the next texture `next(address, limit)`
+/// finds below the end of the ask's cell, 64 KiB at least and not past that end; `None` with
+/// none there.
+fn stream_len(address: u64, next: impl Fn(u64, u64) -> Option<u64>) -> Option<u64> {
+    let limit = (address & !(WINDOW - 1)).checked_add(WINDOW)?;
+    let next = next(address, limit)?;
+    Some((next - address).max(64 << 10).min(limit - address))
+}
+
+#[cfg(test)]
+mod stream_bound_tests {
+    use super::{WINDOW, stream_len};
+
+    #[test]
+    fn a_stream_reaches_to_the_next_texture() {
+        let at = 5 * WINDOW + 0x3000;
+        let limit = 6 * WINDOW;
+        let next = |n: Option<u64>| {
+            move |a: u64, l: u64| {
+                assert_eq!((a, l), (at, limit));
+                n
+            }
+        };
+        assert_eq!(stream_len(at, next(Some(at + 0x2_0000))), Some(0x2_0000));
+        assert_eq!(stream_len(at, next(Some(at + 0x100))), Some(64 << 10), "64 KiB at least");
+        assert_eq!(stream_len(at, next(None)), None);
+        let near = 6 * WINDOW - 0x1000;
+        assert_eq!(stream_len(near, |_, l| Some(l - 0x800)), Some(0x1000), "not past the cell");
+    }
+}
+
 pub(crate) fn find(address: u64, len: u64) -> Option<Arc<Shadow>> {
     lookup(address, len, false)
 }
@@ -7560,6 +7629,19 @@ fn note_ask(shadow: &Shadow, address: u64, end: u64, unsized_ask: bool) {
     }
 }
 
+/// `LEONIDA_LOOSE_READ=1` (off): with `LEONIDA_WINDOW_TAILS` or a grid finer than the cell,
+/// every ask of a root view, and every sized ask, took the windows' table for writing to
+/// choose its window, and the recording threads queued behind each other there (VIctory-SandBar
+/// measured about 66 ms a frame of waits with the camera turning, 5 ms with the look under the
+/// read lock). With it the choice is looked up under the read lock first; only a window not
+/// there yet takes the write lock. polaris-port: from readmet3xt-lab/foxhound
+/// (`VICTORY_LOOSE_READ`), itself the lookup half of VIctory-SandBar d0132b24
+/// (SandBar-developer); GPL-3.0. Read once.
+fn loose_read() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("LEONIDA_LOOSE_READ").is_some_and(|v| v == "1"))
+}
+
 fn loose(address: u64, end: u64, unsized_ask: bool, any: bool) -> Option<Arc<Shadow>> {
     let (cell, _) = window_of(address, end, WINDOW);
     let named = window_of(address, end, if unsized_ask { WINDOW } else { window() });
@@ -7569,6 +7651,21 @@ fn loose(address: u64, end: u64, unsized_ask: bool, any: bool) -> Option<Arc<Sha
     if !(unsized_ask && tails()) && !(any && fine() && !unsized_ask) {
         let map = LOOSE.read().unwrap_or_else(|e| e.into_inner());
         if let Some(shadow) = map.get(&named) {
+            note(shadow);
+            return Some(shadow.clone());
+        }
+    } else if loose_read() {
+        // (`LEONIDA_LOOSE_READ`: a tail or a fine-grid ask looks for the window it would
+        // take under the read lock too; only a new window takes the write lock, below,
+        // where the same choice is made again.)
+        let map = LOOSE.read().unwrap_or_else(|e| e.into_inner());
+        let there = map.range((cell, 0)..=(address, u64::MAX)).map(|(key, _)| *key);
+        let key = if unsized_ask && tails() {
+            longest_tail(there, address, end).unwrap_or_else(|| tail_of(address, end))
+        } else {
+            holder(there, address, end).unwrap_or(named)
+        };
+        if let Some(shadow) = map.get(&key) {
             note(shadow);
             return Some(shadow.clone());
         }

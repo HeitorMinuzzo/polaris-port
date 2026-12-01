@@ -4254,6 +4254,8 @@ pub fn title_memory_reading_now() -> Option<Reading> {
 /// write access is given back.
 pub fn title_memory_remapped(at: usize, len: usize) {
     crate::texback::remapped(at, len);
+    // (`LEONIDA_STREAM_BOUND`: a texture whose memory was mapped anew ends no stream.)
+    crate::texture::live_freed(at, len);
     open(&title_memory_changed(at, len), at, at.saturating_add(len));
 }
 
@@ -4264,6 +4266,7 @@ pub fn title_memory_remapped(at: usize, len: usize) {
 /// its bits ([`PUBLISHED`]) with no view behind it.
 pub fn title_memory_unmapping(at: usize, len: usize) {
     crate::texback::remapped(at, len);
+    crate::texture::live_freed(at, len);
     #[cfg(windows)]
     crate::hwrt::title_memory_freed(at, len);
     forget_views(at / BLOCK, at.saturating_add(len).div_ceil(BLOCK));
@@ -4297,6 +4300,12 @@ pub fn title_memory_freed(at: usize, len: usize) {
         }
         *cached.get_or_insert_with(|| allocation_end(at, at))
     };
+    // (`LEONIDA_STREAM_BOUND`: textures whose memory went end no stream; a whole
+    // allocation, no length, to the end found before it goes.)
+    if crate::shadow::stream_bound() {
+        let n = if len != 0 { len } else { resolve_end(&mut alloc_end).saturating_sub(at) };
+        crate::texture::live_freed(at, n);
+    }
     // (`LEONIDA_WC_NO_BACK`: write-combined and GPU read-only regions in it are forgotten.)
     let wc_len = if len != 0 {
         len

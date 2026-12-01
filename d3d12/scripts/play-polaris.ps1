@@ -20,11 +20,20 @@
 # -StreamBound    LEONIDA_STREAM_BOUND=1: vertex streams copied only up to the next texture (less card memory; a
 #                 wrong guess shows as broken models: watch characters and vehicles).
 # -Lowest         the lowest height of the dynamic resolution (default 540; 480 for the weakest cards).
+# -Fsr            AMD FSR 3.1 makes the 1080-line picture in place of the title's upscaler (LEONIDA_UPSCALE=fsr,
+#                 leonida-gpu's fsr/upscale.rs, from readmet3xt-lab/foxhound): the title renders a fixed -FsrFrom
+#                 lines through its FidelityFX path and AMD's PC upscaler takes that dispatch. Needs AMD's signed
+#                 amd_fidelityfx_upscaler_dx12.dll (FidelityFX SDK 2.x, signedbin) in -FidelityFxDir (default
+#                 d3d12\amd-sdk\FidelityFX\bin, or LEONIDA_FIDELITYFX_DIR). Without it, the plain path as before.
+# -FsrFrom        the render height FSR upscales from (default 720: FSR's quality mode; 540 performance).
 # All of it is a starting point, not a measurement on an RX 580: compare with the F3 panel.
 param(
     [switch]$NoWaterLight,
     [switch]$StreamBound,
     [ValidateSet('1080', '720', '540', '480')][string]$Lowest = '540',
+    [switch]$Fsr,
+    [ValidateSet('720', '648', '540', '432', '360')][string]$FsrFrom = '720',
+    [string]$FidelityFxDir,
     [hashtable]$More = @{}
 )
 $weak = @{
@@ -38,6 +47,27 @@ $weak = @{
 if ($StreamBound) { $weak.LEONIDA_STREAM_BOUND = '1' }
 # (play-nvidia.ps1 reads this one from the environment, and keeps it for the restart from F1.)
 if ($NoWaterLight) { $env:LEONIDA_WATER_TRANSMISSION = '0' }
+if ($Fsr) {
+    if (-not $FidelityFxDir) { $FidelityFxDir = $env:LEONIDA_FIDELITYFX_DIR }
+    if (-not $FidelityFxDir) { $FidelityFxDir = Join-Path (Split-Path $PSScriptRoot -Parent) 'amd-sdk\FidelityFX\bin' }
+    if (Test-Path (Join-Path $FidelityFxDir 'amd_fidelityfx_upscaler_dx12.dll')) {
+        # The title's FidelityFX path (not its own upscaler), at a fixed scale of the 1080-line output (one of the
+        # scales the loader has FSR constants for: hooks.rs), with its dispatch taken by AMD's PC FSR 3.1.
+        $weak.LEONIDA_UPSCALE = 'fsr'
+        $weak.LEONIDA_OWN_UPSCALER = '0'
+        $weak.LEONIDA_RENDER_SCALE = @{ '720' = '0.6667'; '648' = '0.6'; '540' = '0.5'; '432' = '0.4'; '360' = '0.3333' }[$FsrFrom]
+        $weak.LEONIDA_FIDELITYFX_DIR = (Resolve-Path $FidelityFxDir).Path
+    } else {
+        Write-Host "-Fsr needs AMD's amd_fidelityfx_upscaler_dx12.dll (FidelityFX SDK 2.x, signedbin) in $FidelityFxDir"
+        Write-Host '(or -FidelityFxDir <folder>): FSR left off, the title upscales by itself.'
+        $Fsr = $false
+    }
+}
 # A setting given with -More wins over this script's.
 foreach ($k in $More.Keys) { $weak[$k] = $More[$k] }
-& "$PSScriptRoot\play-nvidia.ps1" -Lowest $Lowest -More $weak @args
+if ($Fsr) {
+    # No -Lowest: that is the title's own upscaler with its dynamic resolution, which never calls FidelityFX.
+    & "$PSScriptRoot\play-nvidia.ps1" -More $weak @args
+} else {
+    & "$PSScriptRoot\play-nvidia.ps1" -Lowest $Lowest -More $weak @args
+}

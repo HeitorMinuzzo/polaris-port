@@ -705,7 +705,7 @@ if ($console -eq 'series-x') {
         if (-not $settings.LEONIDA_RENDER_SCALE) { $settings.LEONIDA_RENDER_SCALE = $dlssScale.quality }
         $settings.LEONIDA_OWN_UPSCALER = '1'
     }
-    if ($settings.LEONIDA_UPSCALE -in 'dlss', 'stretch') {
+    if ($settings.LEONIDA_UPSCALE -in 'dlss', 'stretch', 'fsr') {
         Write-Host 'Series X with DLSS: experimental, the world is not lit on this path yet (leave -Dlss out for the picture).'
         $settings.LEONIDA_FSR_UPSCALER = '1'; $settings.Remove('LEONIDA_OWN_UPSCALER')
         # Through FidelityFX the title renders 1.0 of its output there: 1440 lines (quality) unless a scale is set.
@@ -744,6 +744,7 @@ $picture = if ($own -and $settings.LEONIDA_RENDER_SCALE) { "render scale $($sett
     elseif ($own) { "the title's upscaler" }
     elseif ($settings.LEONIDA_UPSCALE -eq 'dlss') { "DLSS$scaled" }
     elseif ($settings.LEONIDA_UPSCALE -eq 'stretch') { "stretched$scaled (no DLSS)" }
+    elseif ($settings.LEONIDA_UPSCALE -eq 'fsr') { "AMD FSR 3.1$scaled" }
     elseif ($settings.LEONIDA_RENDER_SCALE) { "render scale $($settings.LEONIDA_RENDER_SCALE), the title's upscaler" }
     else { "the title's upscaler" }
 $extras = ''

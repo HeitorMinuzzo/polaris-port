@@ -176,6 +176,8 @@ extern "system" fn dispatch(context: *mut *mut c_void, desc: *const Header) -> u
                     far: d.camera_far,
                     frame_ms: d.frame_time_delta,
                     dlss: std::env::var_os("LEONIDA_UPSCALE").is_some_and(|v| v == "dlss"),
+                    // AMD FSR 3.1 (`leonida_gpu`'s `fsr::upscale`).
+                    fsr: std::env::var_os("LEONIDA_UPSCALE").is_some_and(|v| v == "fsr"),
                 };
                 if leonida_gpu::list::upscale(d.list, &up) {
                     return 0;

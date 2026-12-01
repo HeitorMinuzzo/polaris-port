@@ -19,6 +19,9 @@
 //! interface is the overlay plane composed over it), which FidelityFX uses to keep the interface from moving with
 //! the scene; elsewhere no such colour is handed over.
 
+/// AMD FSR 3.1 upscaling in place of the title's upscale (`LEONIDA_UPSCALE=fsr`).
+pub(crate) mod upscale;
+
 use std::ffi::{CStr, c_void};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::*};

@@ -1028,8 +1028,10 @@ pub struct Upscale {
     pub near: f32,
     pub far: f32,
     pub frame_ms: f32,
-    /// DLSS where it can (`crate::dlss`, the `dlss` feature), else a stretch.
+    /// DLSS where it can (`crate::dlss`, the `dlss` feature), else FSR where it can, else a stretch.
     pub dlss: bool,
+    /// FSR 3.1 where it can (`crate::fsr::upscale`), else a stretch.
+    pub fsr: bool,
 }
 
 impl Upscale {
@@ -1048,7 +1050,7 @@ impl Upscale {
             pair(self.motion_scale[0], self.motion_scale[1]),
             pair(self.pre_exposure, self.frame_ms),
             pair(self.near, self.far),
-            u64::from(self.reset) | u64::from(self.dlss) << 1,
+            u64::from(self.reset) | u64::from(self.dlss) << 1 | u64::from(self.fsr) << 2,
         ]
     }
 
@@ -1074,6 +1076,7 @@ impl Upscale {
             far,
             reset: w[10] & 1 != 0,
             dlss: w[10] & 2 != 0,
+            fsr: w[10] & 4 != 0,
         })
     }
 }
@@ -1093,8 +1096,27 @@ pub(crate) fn dlss_mode(render: u32, output: u32) -> i32 {
     }
 }
 
+/// What the title gives an upscale, as the host's resources: what DLSS and FSR are handed.
+#[cfg(windows)]
+pub(crate) struct UpscaleInputs<'a> {
+    pub colour: &'a windows::Win32::Graphics::Direct3D12::ID3D12Resource,
+    pub depth: Option<&'a windows::Win32::Graphics::Direct3D12::ID3D12Resource>,
+    pub motion: Option<&'a windows::Win32::Graphics::Direct3D12::ID3D12Resource>,
+    pub exposure: Option<&'a windows::Win32::Graphics::Direct3D12::ID3D12Resource>,
+    pub output: &'a windows::Win32::Graphics::Direct3D12::ID3D12Resource,
+    pub jitter: [f32; 2],
+    pub motion_scale: [f32; 2],
+    pub render: [u32; 2],
+    pub reset: bool,
+    pub pre_exposure: f32,
+    pub near: f32,
+    pub far: f32,
+    pub frame_ms: f32,
+}
+
 /// The title's upscale in place of its own FidelityFX passes (slow translated
-/// for 32-lane cards): DLSS if asked for and it can, else a plain stretch of
+/// for 32-lane cards): DLSS if asked for and it can, else FSR 3.1 if asked for
+/// (or DLSS was and could not: `crate::fsr::upscale`), else a plain stretch of
 /// the colour input over the output (`crate::stretch`, from
 /// CuteBooty/leonida-8gb). With `LEONIDA_THIN=1` it is written down with the
 /// list's other calls and recorded by the thread that records them. False if
@@ -1129,13 +1151,12 @@ pub(super) fn upscale_now(this: This, up: &Upscale) -> bool {
         };
         ensure_state(list, colour, SHADER_READ);
         ensure_state(list, output, UNORDERED);
-        #[cfg(feature = "dlss")]
-        if up.dlss {
+        if up.dlss || up.fsr {
             let input = |a: u64| {
                 let r = t(a);
                 crate::resource::host_resource(r).inspect(|_| ensure_state(list, r, SHADER_READ))
             };
-            let inputs = crate::dlss::Inputs {
+            let inputs = UpscaleInputs {
                 colour: from,
                 depth: input(up.depth),
                 motion: input(up.motion),
@@ -1150,7 +1171,19 @@ pub(super) fn upscale_now(this: This, up: &Upscale) -> bool {
                 far: up.far,
                 frame_ms: up.frame_ms,
             };
-            done = crate::dlss::record(&host.device, &list.list, &inputs);
+            #[cfg(feature = "dlss")]
+            if up.dlss {
+                done = crate::dlss::record(&host.device, &list.list, &inputs);
+            }
+            // FSR where asked for, and where DLSS was and could not record (an AMD or Intel card, a build
+            // without the `dlss` feature).
+            if !done {
+                let state = |r: Option<&windows::Win32::Graphics::Direct3D12::ID3D12Resource>| {
+                    r.map_or(0, |r| crate::host::legal_state(r, SHADER_READ))
+                };
+                let states = [state(Some(inputs.colour)), state(inputs.depth), state(inputs.motion), state(inputs.exposure)];
+                done = crate::fsr::upscale::record(&host.device, &list.list, &inputs, states);
+            }
             if done {
                 // LOCAL (11/26): frame generation's depth and motion vectors (crate::fg).
                 crate::fg::note_titles(up.depth, up.motion);
@@ -3138,6 +3171,7 @@ mod tests {
             far: 0.1,
             frame_ms: 91.0,
             dlss: true,
+            fsr: true,
         };
         let back = Upscale::from_words(&up.to_words()).expect("eleven words");
         assert_eq!(format!("{back:?}"), format!("{up:?}"));

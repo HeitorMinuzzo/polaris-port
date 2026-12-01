@@ -54,7 +54,7 @@ const UNSET_ON: &[(&str, &str)] = &[("", "OFF"), ("1", "ON")];
 const ITEMS: &[Item] = &[
     // Series S: the game's own is FSR, slow here. Series X: its own temporal upscaler; with DLSS (or the stretch) the
     // launcher makes the title upscale through FidelityFX there (LEONIDA_FSR_UPSCALER), where DLSS takes over.
-    Item { var: "LEONIDA_UPSCALE", label: "UPSCALER", values: &[("dlss", "DLSS"), ("stretch", "STRETCH"), ("", "GAME OWN (S: FSR SLOW)")], live: false },
+    Item { var: "LEONIDA_UPSCALE", label: "UPSCALER", values: &[("dlss", "DLSS"), ("fsr", "FSR 3.1"), ("stretch", "STRETCH"), ("", "GAME OWN (S: FSR SLOW)")], live: false },
     // DLSS's mode is its render height: of the output's lines 2/3 (quality), 0.6 (balanced), 1/2 (performance), 1/3
     // (ultra performance). Unset: Series S renders its own 2/3; the launcher gives Series X 2/3 with DLSS.
     // 1 is what -Resolution makes at the output's own height (1440 on Series X). On Series S it ended the title at

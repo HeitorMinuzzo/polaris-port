@@ -72,7 +72,13 @@ trabalho da placa, com o perfil Series S e resolução dinâmica a partir de 540
 | `-Lowest 480` | a menor altura da resolução dinâmica (540 por padrão) |
 | `-NoWaterLight` | deixa de fora as passadas de luz da água: água mais escura, menos trabalho para a placa |
 | `-StreamBound` | copia os vértices só até a próxima textura: menos memória de vídeo, mas um erro aparece como modelos deformados |
+| `-Fsr` | o AMD FSR 3.1 faz a imagem de 1080 linhas no lugar do upscaler do jogo (ver abaixo) |
+| `-Fsr -FsrFrom 540` | a altura de onde o FSR parte (720 por padrão, o modo qualidade; 540 é o modo desempenho) |
 | `-DryRun` | mostra as configurações que seriam usadas e para |
+
+O `-Fsr` precisa da DLL assinada da AMD, `amd_fidelityfx_upscaler_dx12.dll` (FidelityFX SDK 2.x, pasta `signedbin`,
+no GitHub da AMD), em `d3d12\amd-sdk\FidelityFX\bin` ou na pasta dada por `-FidelityFxDir`. Sem ela, o jogo segue
+como antes. A assinatura da DLL é conferida antes de carregá-la.
 
 Ele aceita também todas as opções de [`d3d12/scripts/play-nvidia.ps1`](d3d12/scripts/play-nvidia.ps1). No jogo, F1
 abre as configurações e F3 o painel de números (fps, memória).
@@ -88,6 +94,8 @@ programas.
 - `leonida-hle`: as threads que descompactam dados rodam abaixo do normal (`LEONIDA_DSTORAGE_PRIORITY`,
   `LEONIDA_DSTORAGE_WORKERS`).
 - `leonida-gpu`: `LEONIDA_STREAM_BOUND` e `LEONIDA_LOOSE_READ`, economias de memória vindas do foxhound.
+- `leonida-gpu`: AMD FSR 3.1 no lugar do upscale do jogo (`LEONIDA_UPSCALE=fsr`, `fsr/upscale.rs`, do foxhound),
+  para placas sem DLSS; também entra quando o DLSS foi pedido e não pôde rodar.
 - `d3d12/scripts/play-polaris.ps1`: o iniciador para PCs simples.
 
 Todas as opções estão em [d3d12/docs/switches.md](d3d12/docs/switches.md).

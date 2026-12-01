@@ -92,22 +92,8 @@ macro_rules! name {
     };
 }
 
-/// What the title gives an upscale, as the host's resources.
-pub(crate) struct Inputs<'a> {
-    pub colour: &'a ID3D12Resource,
-    pub depth: Option<&'a ID3D12Resource>,
-    pub motion: Option<&'a ID3D12Resource>,
-    pub exposure: Option<&'a ID3D12Resource>,
-    pub output: &'a ID3D12Resource,
-    pub jitter: [f32; 2],
-    pub motion_scale: [f32; 2],
-    pub render: [u32; 2],
-    pub reset: bool,
-    pub pre_exposure: f32,
-    pub near: f32,
-    pub far: f32,
-    pub frame_ms: f32,
-}
+/// What the title gives an upscale, as the host's resources (shared with FSR, `crate::fsr::upscale`).
+pub(crate) use crate::list::UpscaleInputs as Inputs;
 
 struct Feature {
     handle: *mut c_void,

@@ -450,6 +450,10 @@ pub(crate) struct Shader {
     pub threads: Option<[u32; 3]>,
     /// The wave size a compute shader requires (`WaveSize`).
     pub wave_size: Option<u32>,
+    /// polaris-port: `wave_size` is the console's, lowered for, but not declared: the host runs
+    /// no waves of it, and the program is exact in its wider ones ([`super::lower`]'s
+    /// `wave_declared`).
+    pub wave_undeclared: bool,
     /// Thread-group shared memory, in dwords.
     pub lds_dwords: u32,
     /// Leonida: the console program's own LDS allocation, in dwords, where the translator keeps
@@ -462,6 +466,11 @@ pub(crate) struct Shader {
 }
 
 impl Shader {
+    /// The `WaveSize` the shader declares: [`Self::wave_size`] unless [`Self::wave_undeclared`].
+    fn declared_wave(&self) -> Option<u32> {
+        self.wave_size.filter(|_| !self.wave_undeclared)
+    }
+
     pub fn new(pixel: bool) -> Self {
         let mut m = Module::default();
         let void = m.void();
@@ -510,6 +519,7 @@ impl Shader {
             nonuniform_handles: 0,
             threads: None,
             wave_size: None,
+            wave_undeclared: false,
             lds_dwords: 0,
             program_lds_dwords: None,
             lds: None,
@@ -1265,7 +1275,7 @@ impl Shader {
                 }
             }
         }
-        if let Some(n) = self.wave_size {
+        if let Some(n) = self.declared_wave() {
             props.push(i32c(&mut self, 11));
             let n = Some(i32c(&mut self, n));
             props.push(self.m.md_node(vec![n]));
@@ -1368,7 +1378,7 @@ impl Shader {
             geometry: self.geometry.map(|g| g.max_vertices),
             bindings: &bindings,
             threads: self.threads.unwrap_or_default(),
-            wave_size: self.wave_size,
+            wave_size: self.declared_wave(),
         });
         let hash = [0u8; 20];
         let psg1 = container::signature(&self.prims, false);

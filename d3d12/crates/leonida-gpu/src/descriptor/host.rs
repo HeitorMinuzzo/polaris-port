@@ -7780,11 +7780,37 @@ void BY_FLOATS_OR_NOT(uint3 id : SV_DispatchThreadID) {
             let mut bytes = [0u8; 32];
             crate::host::read_into(at.ptr as *const u8, &mut bytes).then_some(bytes)
         };
+        // polaris-port: on some drivers (AMD's for GCN cards) a CPU descriptor holds
+        // addresses of where it lies, so the same view made in two places differs in its
+        // bytes; there a copy cannot be told by them.
+        let desc = D3D12_SHADER_RESOURCE_VIEW_DESC {
+            Format: DXGI_FORMAT_R32_TYPELESS,
+            ViewDimension: D3D12_SRV_DIMENSION_BUFFER,
+            Shader4ComponentMapping: D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING,
+            Anonymous: D3D12_SHADER_RESOURCE_VIEW_DESC_0 {
+                Buffer: D3D12_BUFFER_SRV {
+                    FirstElement: 16,
+                    NumElements: 256,
+                    StructureByteStride: 0,
+                    Flags: D3D12_BUFFER_SRV_FLAG_RAW,
+                },
+            },
+        };
+        // SAFETY: this thread's slots, a live buffer.
+        unsafe {
+            host.device.CreateShaderResourceView(&buffer, Some(&desc), a);
+            host.device.CreateShaderResourceView(&buffer, Some(&desc), b);
+        }
+        let comparable = bytes(a) == bytes(b);
         heap.raw_at(index, &buffer, 64, 1024);
         let (slot, beside) = (bytes(heap.cpu(index)), bytes(staged(false, 0).unwrap()));
-        assert_eq!(slot, beside, "copied as it was made");
         heap.null_raw_at(index);
-        assert_ne!(bytes(heap.cpu(index)), slot, "another view since");
+        if comparable {
+            assert_eq!(slot, beside, "copied as it was made");
+            assert_ne!(bytes(heap.cpu(index)), slot, "another view since");
+        } else {
+            eprintln!("this driver's descriptors depend on where they lie: the copy is not told by its bytes");
+        }
         // SAFETY: a plain query.
         assert!(unsafe { host.device.GetDeviceRemovedReason() }.is_ok());
     }

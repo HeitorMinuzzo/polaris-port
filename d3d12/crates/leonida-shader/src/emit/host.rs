@@ -137,6 +137,29 @@ impl Host {
         }
     }
 
+    /// polaris-port: the narrowest and widest wave the device runs (`WaveLaneCountMin`,
+    /// `WaveLaneCountMax`): 64 and 64 on AMD's GCN cards (Polaris, Vega), which refuse a
+    /// pipeline declaring `WaveSize(32)`.
+    pub fn wave_lanes(&self) -> Option<(u32, u32)> {
+        let mut o1 = D3D12_FEATURE_DATA_D3D12_OPTIONS1::default();
+        // SAFETY: a feature structure of the requested type and size.
+        unsafe {
+            self.device.CheckFeatureSupport(
+                D3D12_FEATURE_D3D12_OPTIONS1,
+                (&raw mut o1).cast(),
+                size_of_val(&o1) as u32,
+            )
+        }
+        .ok()?;
+        Some((o1.WaveLaneCountMin, o1.WaveLaneCountMax))
+    }
+
+    /// Whether the device runs 32-lane waves: a test that pins a 32-lane host
+    /// (`TEST_HOST_WAVE`) has nothing to run on one that does not.
+    pub fn runs_wave32(&self) -> bool {
+        self.wave_lanes().is_none_or(|(min, _)| min <= 32)
+    }
+
     /// The root signature translated shaders expect: user data per stage
     /// at `b0`, immediate samplers per stage at `s<n>`, heaps directly
     /// indexed.

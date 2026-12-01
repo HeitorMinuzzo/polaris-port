@@ -396,6 +396,10 @@ fn a_packed_program_keeps_each_console_groups_memory_to_itself() {
         .lock()
         .unwrap_or_else(|e| e.into_inner());
     let Ok(host) = Host::new(false) else { return };
+    if !host.runs_wave32() {
+        eprintln!("the hardware device runs no 32-lane waves: the 32-lane host's program is not run");
+        return;
+    }
     // 128 bytes a group: 4 groups take 512 of the 32 KiB, 8 groups 1 KiB
     let native = program([32, 1, 1], 32, &neighbours());
     let plain = translate(&native, 0).expect("translated");
@@ -463,6 +467,10 @@ fn lane_five() -> Vec<u32> {
 fn a_packed_program_reads_the_lanes_of_its_own_console_group() {
     let _one = super::valu_tests::ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     let Ok(host) = Host::new(false) else { return };
+    if !host.runs_wave32() {
+        eprintln!("the hardware device runs no 32-lane waves: the 32-lane host's program is not run");
+        return;
+    }
     let native = program([32, 1, 1], 0, &lane_five());
     let names: Vec<String> = crate::gfx10::decode(&native.code)
         .unwrap()

@@ -1739,6 +1739,55 @@ pub fn set_host_max_wave(lanes: u32) {
     HOST_MAX_WAVE.store(lanes, std::sync::atomic::Ordering::Relaxed);
 }
 
+/// The narrowest wave the host GPU runs (0: not known); see [`set_host_min_wave`].
+static HOST_MIN_WAVE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// polaris-port: the host GPU's `WaveLaneCountMin`. 64 (AMD GCN: Polaris, Vega) refuses
+/// `WaveSize(32)`: a console wave32 compute group of at most 32 threads then runs undeclared
+/// in the low lanes of one host wave ([`wave_declared`]).
+pub fn set_host_min_wave(lanes: u32) {
+    HOST_MIN_WAVE.store(lanes, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// See [`set_host_min_wave`]. In tests without a host wave of their own ([`TEST_HOST_WAVE`],
+/// which stands for another host, of unknown minimum) it is the test machine's GPU's, so
+/// what a GPU test lowers is what that GPU's pipelines take.
+pub(super) fn host_min_wave() -> u32 {
+    #[cfg(test)]
+    {
+        if let Some(lanes) = TEST_HOST_MIN_WAVE.get() {
+            return lanes;
+        }
+        if TEST_HOST_WAVE.get().is_some() {
+            return 0;
+        }
+        if HOST_MIN_WAVE.load(std::sync::atomic::Ordering::Relaxed) == 0 {
+            static HARDWARE: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+            return *HARDWARE.get_or_init(|| {
+                super::host::Host::new(false).ok().and_then(|h| h.wave_lanes()).map_or(0, |(min, _)| min)
+            });
+        }
+    }
+    HOST_MIN_WAVE.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Whether a compute program lowered for console waves of `wave` lanes in groups of `group`
+/// threads declares `WaveSize(wave)`. Not a wave32 group of at most 32 threads on a host of
+/// 64-lane waves only: D3D12 puts the group's threads in one host wave, lanes 0..group, with
+/// nothing beside them, so lane numbers, lane reads, ballots (their high 32 bits clear) and
+/// wave-wide operations are the console wave's as they are.
+pub(super) fn wave_declared(wave: u32, group: u32) -> bool {
+    !(wave == 32 && group <= 32 && host_min_wave() > 32)
+}
+
+/// Whether the host refuses a compute program lowered for console waves of `wave` lanes in
+/// groups of `group` threads: `WaveSize(64)` where waves are at most 32 lanes, `WaveSize(32)`
+/// where they are 64 lanes only (a group of several console waves of 32 would share host
+/// waves, whose lane operations then cross from one console wave into the other).
+pub(super) fn host_refuses_wave(wave: u32, group: u32) -> bool {
+    wave == 64 && host_max_wave() == 32 || wave == 32 && host_min_wave() > 32 && group > 32
+}
+
 thread_local! {
     /// See [`take_needs`].
     static NEEDS: std::cell::RefCell<Vec<usize>> = const { std::cell::RefCell::new(Vec::new()) };
@@ -1876,14 +1925,15 @@ fn own_bits_on() -> bool {
 
 /// What the translator was told of the host, for a cache's key: the widest
 /// wave, the view heap's limit, where the raw twins of its views start, and
-/// what it writes for the console's own hardware.
-pub fn host_settings() -> [u32; 5] {
+/// what it writes for the console's own hardware, then the narrowest wave.
+pub fn host_settings() -> [u32; 6] {
     [
         host_max_wave(),
         super::shader::view_heap_limit(),
         super::shader::raw_views(),
         host_rdna(),
         u32::from(host_inline_rt()),
+        host_min_wave(),
     ]
 }
 
@@ -2258,6 +2308,8 @@ pub(super) fn host_max_wave() -> u32 {
 thread_local! {
     /// A test's host wave size, for its thread only ([`set_host_max_wave`] is the process's).
     pub(super) static TEST_HOST_WAVE: std::cell::Cell<Option<u32>> = const { std::cell::Cell::new(None) };
+    /// A test's narrowest host wave, for its thread only ([`host_min_wave`]).
+    pub(super) static TEST_HOST_MIN_WAVE: std::cell::Cell<Option<u32>> = const { std::cell::Cell::new(None) };
 }
 
 pub(super) fn reads_mask_as_data(st: &Structured, i: &Inst) -> bool {
@@ -2760,6 +2812,7 @@ impl<'a> Lower<'a> {
             }
             if console_lanes || one_wave && s.lds_dwords > 0 {
                 s.wave_size = Some(wave);
+                s.wave_undeclared = !wave_declared(wave, group);
             }
         }
         // Console groups of 32 threads run several to a host group (`group_pack`), where nothing
@@ -3601,10 +3654,13 @@ impl<'a> Lower<'a> {
         let arg = self
             .s
             .op(c, "makeDouble.f64", Attr::ReadNone, f64t, 101, &[lo, hi]);
-        let (k0, k0b) = (self.s.m.i8(0), self.s.m.i8(0));
-        let sum = self
-            .s
-            .op(c, "waveActiveOp.f64", Attr::NoUnwind, f64t, 119, &[arg, k0, k0b]);
+        let sum = if host_min_wave() > 32 {
+            self.f64_tree_sum(lo, hi)
+        } else {
+            let (k0, k0b) = (self.s.m.i8(0), self.s.m.i8(0));
+            self.s
+                .op(c, "waveActiveOp.f64", Attr::NoUnwind, f64t, 119, &[arg, k0, k0b])
+        };
         let split = self
             .s
             .op(c, "splitDouble.f64", Attr::ReadNone, split_ty, 102, &[sum]);
@@ -3632,6 +3688,59 @@ impl<'a> Lower<'a> {
             r_hi = self.s.m.extract(c, split, 1);
         }
         Ok(if high { r_hi } else { r_lo })
+    }
+
+    /// polaris-port: the wave sum of the doubles `(lo, hi)` as a tree of lane reads, for
+    /// wave64-only (GCN) hosts, whose driver's `WaveActiveSum` of doubles gave a wrong total
+    /// (RX 580: 13.75 for four lanes of 1.25, whatever the group size).
+    ///
+    /// At step `k` the first lane of each block of `2k` adds the total of the block of `k`
+    /// after it, read from that block's first lane; a block with no active lane gives 0.
+    /// Exact when the active lanes are the wave's first ones, as in a whole-wave section of
+    /// a compute wave (lanes a partial group keeps for its barriers come in as 0); lane 0
+    /// then holds the wave's total.
+    fn f64_tree_sum(&mut self, lo: V, hi: V) -> V {
+        let c = self.cur;
+        let i32t = self.s.t.i32;
+        let f64t = self.s.m.double();
+        let four = self.s.m.named_struct("dx.types.fouri32", vec![i32t; 4]);
+        let yes = self.s.m.bool(true);
+        let ballot = self.s.op(c, "waveActiveBallot", Attr::NoUnwind, four, 116, &[yes]);
+        let (b_lo, b_hi) = (self.s.m.extract(c, ballot, 0), self.s.m.extract(c, ballot, 1));
+        let me = self.s.op(c, "waveGetLaneIndex", Attr::ReadOnly, i32t, 111, &[]);
+        let (z, one, k31, k32) = (self.s.m.i32(0), self.s.m.i32(1), self.s.m.i32(31), self.s.m.i32(32));
+        let mut sum = self
+            .s
+            .op(c, "makeDouble.f64", Attr::ReadNone, f64t, 101, &[lo, hi]);
+        let (mut lo, mut hi) = (lo, hi);
+        for k in [1, 2, 4, 8, 16, 32] {
+            let kk = self.s.m.i32(k);
+            let from = self.s.m.bin(c, Bin::Xor, me, kk);
+            let (plo, phi) = (self.read_lane(lo, from), self.read_lane(hi, from));
+            // whether lane `from` is active (lanes 64 and above never are)
+            let low = self.s.m.cmp(c, pred::IULT, from, k32);
+            let word = self.s.m.select(c, low, b_lo, b_hi);
+            let sh = self.s.m.bin(c, Bin::And, from, k31);
+            let bit = self.s.m.bin(c, Bin::LShr, word, sh);
+            let bit = self.s.m.bin(c, Bin::And, bit, one);
+            let k64 = self.s.m.i32(64);
+            let inside = self.s.m.cmp(c, pred::IULT, from, k64);
+            let on = self.s.m.cmp(c, pred::NE, bit, z);
+            let on = self.s.m.bin(c, Bin::And, on, inside);
+            let plo = self.s.m.select(c, on, plo, z);
+            let phi = self.s.m.select(c, on, phi, z);
+            let other = self
+                .s
+                .op(c, "makeDouble.f64", Attr::ReadNone, f64t, 101, &[plo, phi]);
+            sum = self.s.m.bin(c, Bin::Add, sum, other);
+            let split_ty = self.s.m.named_struct("dx.types.splitdouble", vec![i32t, i32t]);
+            let split = self.s.op(c, "splitDouble.f64", Attr::ReadNone, split_ty, 102, &[sum]);
+            lo = self.s.m.extract(c, split, 0);
+            hi = self.s.m.extract(c, split, 1);
+        }
+        // lane 0 (the first active lane) holds the total
+        let (lo, hi) = (self.read_lane(lo, z), self.read_lane(hi, z));
+        self.s.op(c, "makeDouble.f64", Attr::ReadNone, f64t, 101, &[lo, hi])
     }
 
     /// The sum of two 16-bit floats (the low halves of `a` and `b`) as the console's

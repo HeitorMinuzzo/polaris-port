@@ -132,7 +132,7 @@ use crate::{ShaderError, io, ir, resource, structure};
 
 pub use bitcode::census;
 pub use sampler::StaticSampler;
-pub use lower::{PixelMask, host_settings, set_host_inline_rt, set_host_max_wave, set_host_nvidia, set_host_rdna, take_pack_why, with_pixel_mask};
+pub use lower::{PixelMask, host_settings, set_host_inline_rt, set_host_max_wave, set_host_min_wave, set_host_nvidia, set_host_rdna, take_pack_why, with_pixel_mask};
 
 /// The row of its output signature a translated vertex or mesh program (`dxil`, as [`translate`]
 /// makes it) writes `SV_Position` in: where a pixel program translated for the console's sample
@@ -1198,15 +1198,17 @@ pub fn emit(
         }
         other => other,
     };
-    let supported = |(shader, wave): (HostShader, Option<u32>)| {
-        if wave == Some(64) && lower::host_max_wave() == 32 {
-            Err(ShaderError::Unsupported {
-                offset: 0,
-                what: "no wave32 lowering for this wave64 program",
-            })
-        } else {
-            Ok(shader)
-        }
+    let group = cs_group(native);
+    let supported = |(shader, wave): (HostShader, Option<u32>)| match wave {
+        Some(64) if lower::host_refuses_wave(64, group) => Err(ShaderError::Unsupported {
+            offset: 0,
+            what: "no wave32 lowering for this wave64 program",
+        }),
+        Some(32) if lower::host_refuses_wave(32, group) => Err(ShaderError::Unsupported {
+            offset: 0,
+            what: "no wave64 lowering for this wave32 program of several console waves",
+        }),
+        _ => Ok(shader),
     };
     let original = original.and_then(supported);
     // Retry unsupported programs only. Threading can separate an unknown
@@ -1568,7 +1570,8 @@ fn emit_program(
         emit_program_plain(c, native, p, &st, io, &res)
     });
     let why = std::env::var_os("LEONIDA_WAVE_WHY").is_some();
-    let runs = |w: u32| !(w == 64 && lower::host_max_wave() == 32);
+    let group = cs_group(native);
+    let runs = |w: u32| !lower::host_refuses_wave(w, group);
     match again {
         Ok((shader, Some(w))) if w <= *wave && runs(w) => {
             if why {
@@ -1727,6 +1730,15 @@ fn emit_program_plain(
         ray_queries: RayQueries { tlas_srvs: l.tlas_srvs, ..l.ray_queries },
     };
     Ok((shader, wave_size))
+}
+
+/// The threads of a compute program's group (`u32::MAX` for other stages, which declare no
+/// wave size).
+fn cs_group(native: &NativeProgram) -> u32 {
+    match &native.io {
+        crate::native::StageIo::Cs(cs) => cs.threads.iter().product(),
+        _ => u32::MAX,
+    }
 }
 
 /// The title's vertex output interpolation lives in PSV0. A float packed

@@ -466,6 +466,7 @@ fn retranslate(folder: &std::path::Path, into: &std::path::Path, view_limit: u32
     }
     println!("{} containers not found", missing.len());
     leonida_shader::emit::set_host_max_wave(64);
+    leonida_shader::emit::set_host_min_wave(32);
     leonida_shader::emit::set_host_rdna(true);
     leonida_shader::emit::set_view_heap_limit(view_limit);
     leonida_shader::emit::set_raw_views(raw_views);

@@ -250,6 +250,10 @@ pub fn run(
     if let Some(n) = std::env::var("LEONIDA_HOST_MAX_WAVE").ok().and_then(|v| v.parse().ok()) {
         leonida_shader::emit::set_host_max_wave(n);
     }
+    // `LEONIDA_HOST_MIN_WAVE=64`: as for a host whose waves are 64 lanes only (AMD GCN)
+    if let Some(n) = std::env::var("LEONIDA_HOST_MIN_WAVE").ok().and_then(|v| v.parse().ok()) {
+        leonida_shader::emit::set_host_min_wave(n);
+    }
     // `LEONIDA_HOST_RDNA=1`: as for an AMD RDNA card (`LEONIDA_RDNA_FLOAT`).
     leonida_shader::emit::set_host_rdna(std::env::var_os("LEONIDA_HOST_RDNA").is_some_and(|v| v == "1"));
     let dll = validate.then(Validator::default_path).flatten();

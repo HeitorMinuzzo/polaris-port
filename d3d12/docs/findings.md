@@ -1803,3 +1803,38 @@ container 19).
   818, 820 and 821 s.
 - Left: the `ite` itself (`masks_in_order`, `paths`, `finish`: 232 s), lowering of the compute programs (167 s) and
   `spill::build` (98 s).
+
+## polaris-port: an RX 580 without barycentrics or conservative rasterization (2026-12-02)
+
+The first runs on an RX 580 (Polaris, Windows 11, i5-9400F, 16 GB) with the mesh programs emulated got past the
+loading screen to a black picture. The driver refused 204 different emulated mesh pipelines over three runs
+(`emulated mesh graphics pipeline refused`, `E_INVALIDARG`); among them were the `PS_DeferredTextured` and
+`PS_TexturedDeferred` programs that fill the G-buffer.
+
+- **Barycentrics.** The card reports `BarycentricsSupported = false`. A pixel program that reads the console's raw
+  i/j, or reads an input per vertex (`GetAttributeAtVertex`, how the console's f16 inputs are interpolated), had
+  `SV_Barycentrics` in its signature, and the driver refused it. With `set_host_barycentrics(false)` (set from
+  `D3D12_OPTIONS3`), such a program reads them from plain inputs: `LEONIDA_BARY` (the weights of vertices 0, 1, 2,
+  one per interpolation mode) and constant `LEONIDA_VTX` copies of vertices 1 and 2 of each input read per vertex
+  (semantic index `2 (4 row + column) + k - 1`), placed in the free columns of the rows past the program's own.
+  Vertex 0, the provoking one, is the constant input itself. Only an emulated mesh program's vertex shader writes
+  them: `mesh_emu_vs_for` makes one for that pixel program from the layout the mesh program keeps
+  (`MeshEmulation::layout`), at the pixel program's own rows. It writes one-hot weights by corner (interpolated as
+  the pixel program declares them), and reads the other corners' vertices from the primitive's packed indices.
+- **Conservative rasterization.** The card reports tier 0. The trail map's grass flattening asks for it
+  (`R8G8_UNORM`, no depth), and the driver refuses those pipelines. On such a host the pipeline is made without it
+  (`host_rasterizer`): the texels a primitive only grazes are left out.
+- Counted by remaking the 204 refused pipelines from the pipeline book on the RX 580 (`leonida warm --these`):
+  0 made before the change, 174 with the barycentric inputs alone, 186 with conservative rasterization off too.
+  The 18 left are pixel programs that read eight or more inputs per vertex (`PS_TexturedDeferred`, about 20 rows
+  of their own): two copies of each do not fit in 32 rows. Reading the vertices from the emulation's buffer in the
+  pixel program would fit them; not done.
+- The refused pair `[mesh c962201cddbdd7dd, pixel 57a27c5e2e1d62a9]` checked alone on the card, translated with the
+  plain inputs: the compute form, the vertex shader for that pixel program and the pixel program pass dxil.dll, and
+  the pipeline is made; its 13 input elements match the vertex shader's outputs row for row. Not checked: a picture.
+- GPU hangs on the loading screen (DXGI `0x887A0006`, TDR) came twice with `LEONIDA_D3D12_DRED=light`, both at an
+  `ExecuteIndirect` in a list holding the `meshlet_cullingCS` compute programs and emulated mesh pipelines; once with
+  `LEONIDA_MESH_EMU_INDIRECT=0` (the emulated indirect executions dropped) too. None in a run with full device-removed
+  data (`=1`, slower) of 10 minutes, nor in one with the emulation off. The three culling programs translated for
+  wave64 hold no loop, and the barriers of `BatchCullPreSkinnedMeshlets` sit behind group-uniform conditions. Not
+  found yet.

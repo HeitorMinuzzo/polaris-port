@@ -1553,6 +1553,14 @@ fn create() -> windows::core::Result<Host> {
         };
         tracing::info!(emulate, "mesh programs emulated by compute and vertex shaders");
         leonida_shader::emit::set_emulate_mesh(emulate);
+        // polaris-port: without barycentrics (AMD Polaris) a pixel program reads them, and its
+        // inputs' vertices, from inputs only an emulated mesh program's vertex shader writes.
+        let mut o3 = D3D12_FEATURE_DATA_D3D12_OPTIONS3::default();
+        let barycentrics = device
+            .CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS3, (&raw mut o3).cast(), size_of_val(&o3) as u32)
+            .is_ok_and(|()| o3.BarycentricsSupported.as_bool());
+        tracing::info!(barycentrics, "the host's barycentrics");
+        leonida_shader::emit::set_host_barycentrics(barycentrics);
         let messages = debug
             .then(|| device.cast::<ID3D12InfoQueue>().ok())
             .flatten();
@@ -6351,6 +6359,23 @@ impl Host {
                 None
             }
         }
+    }
+
+    /// polaris-port: whether the host GPU has conservative rasterization (any tier); logged once.
+    pub(crate) fn conservative_raster(&self) -> bool {
+        static TIER: OnceLock<bool> = OnceLock::new();
+        *TIER.get_or_init(|| {
+            let mut options = D3D12_FEATURE_DATA_D3D12_OPTIONS::default();
+            // SAFETY: writes `options` of the given size.
+            let ok = unsafe {
+                self.device
+                    .CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS, (&raw mut options).cast(), size_of_val(&options) as u32)
+                    .is_ok()
+            };
+            let supported = ok && options.ConservativeRasterizationTier != D3D12_CONSERVATIVE_RASTERIZATION_TIER_NOT_SUPPORTED;
+            tracing::info!(supported, "host conservative rasterization");
+            supported
+        })
     }
 
     /// Whether the host GPU supports the depth bounds test; logged once.

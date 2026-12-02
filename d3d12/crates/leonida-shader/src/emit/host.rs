@@ -800,7 +800,10 @@ impl Host {
                 constants(D3D12_SHADER_VISIBILITY_VERTEX),
             ],
         )?;
-        let pso = self.pipeline_with(&root, &mesh.vs, &ps.dxil)?;
+        let own = super::needs_own_mesh_vs(&ps.dxil)
+            .then(|| super::mesh_emu_vs_for(&mesh.layout, &ps.dxil).ok_or("no vertex shader for this pixel program"))
+            .transpose()?;
+        let pso = self.pipeline_with(&root, own.as_deref().unwrap_or(&mesh.vs), &ps.dxil)?;
         Ok(EmuPipelines { cs_root, cs, cs_ctrl, cs_uav: cs_ctrl + 1, root, pso, vs_srv, vs_ctrl: vs_srv + 1 })
     }
 

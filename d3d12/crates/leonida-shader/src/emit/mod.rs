@@ -132,7 +132,7 @@ use crate::{ShaderError, io, ir, resource, structure};
 
 pub use bitcode::census;
 pub use sampler::StaticSampler;
-pub use lower::{PixelMask, emulate_mesh, host_settings, set_emulate_mesh, set_host_inline_rt, set_host_max_wave, set_host_min_wave, set_host_nvidia, set_host_rdna, take_pack_why, with_pixel_mask};
+pub use lower::{PixelMask, emulate_mesh, host_settings, mesh_emu_vs_for, needs_own_mesh_vs, set_emulate_mesh, set_host_barycentrics, set_host_inline_rt, set_host_max_wave, set_host_min_wave, set_host_nvidia, set_host_rdna, take_pack_why, with_pixel_mask};
 
 /// The row of its output signature a translated vertex or mesh program (`dxil`, as [`translate`]
 /// makes it) writes `SV_Position` in: where a pixel program translated for the console's sample
@@ -765,6 +765,9 @@ pub struct MeshEmulation {
     pub vs: Vec<u8>,
     pub max_primitives: u32,
     pub group_bytes: u32,
+    /// Where the compute form puts what, and the mesh program's outputs: what
+    /// [`mesh_emu_vs_for`] makes a vertex shader for one pixel program from.
+    pub layout: Vec<u8>,
 }
 
 impl HostShader {

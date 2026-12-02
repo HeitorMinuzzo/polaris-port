@@ -245,6 +245,17 @@ fn host_blend(blend: &D3D12_BLEND_DESC, targets: &D3D12_RT_FORMAT_ARRAY) -> D3D1
     host
 }
 
+/// polaris-port: the title's rasterizer state as the host takes it: conservative rasterization
+/// off on a host without it (AMD Polaris has none, and refuses such a pipeline with
+/// `E_INVALIDARG`). The title asks for it to mark every texel a primitive touches (the trail
+/// map's grass flattening): without it those a primitive only grazes are left out.
+fn host_rasterizer(r: &D3D12_RASTERIZER_DESC) -> D3D12_RASTERIZER_DESC {
+    if r.ConservativeRaster == D3D12_CONSERVATIVE_RASTERIZATION_MODE_OFF || crate::host::host().is_none_or(|h| h.conservative_raster()) {
+        return *r;
+    }
+    D3D12_RASTERIZER_DESC { ConservativeRaster: D3D12_CONSERVATIVE_RASTERIZATION_MODE_OFF, ..*r }
+}
+
 /// LOCAL (fxceless a35c557393, `VICTORY_TARGET_VARIANTS`): the formats of
 /// what a draw draws into, as the host has them: the eight render targets
 /// (0 where there is none), then depth (0 for none).
@@ -1095,7 +1106,7 @@ impl HostPipeline {
             }),
             BlendState: host_blend(&g.blend, &g.targets),
             SampleMask: g.sample_mask,
-            RasterizerState: g.rasterizer,
+            RasterizerState: host_rasterizer(&g.rasterizer),
             DepthStencilState: g.depth,
             InputLayout: D3D12_INPUT_LAYOUT_DESC {
                 pInputElementDescs: g.inputs.as_ptr(),
@@ -1237,7 +1248,15 @@ impl HostPipeline {
         let aniso = crate::sampler::aniso_point_mip(&host.device);
         let bytecode = |b: &[u8]| D3D12_SHADER_BYTECODE { pShaderBytecode: b.as_ptr().cast(), BytecodeLength: b.len() };
         let refused = |what: &str, e: windows::core::Error| {
-            tracing::warn!(error = %e, ?shaders, "emulated mesh {what} refused");
+            tracing::warn!(
+                error = %e,
+                ?shaders,
+                state = %g.describe(),
+                dsv = g.depth_format.0,
+                targets = ?&g.targets.RTFormats[..g.targets.NumRenderTargets.min(8) as usize],
+                samples = g.samples.Count,
+                "emulated mesh {what} refused"
+            );
             host.log_messages();
         };
 
@@ -1280,15 +1299,29 @@ impl HostPipeline {
             .map_err(|e| refused("root signature", e))
             .ok()?;
         drop(ranges);
-        let ps_code = ps.and_then(|ps| ps.translated()).map_or(D3D12_SHADER_BYTECODE::default(), |t| bytecode(&t.host.dxil));
+        let ps_translated = ps.and_then(|ps| ps.translated());
+        let ps_code = ps_translated.as_ref().map_or(D3D12_SHADER_BYTECODE::default(), |t| bytecode(&t.host.dxil));
+        // A pixel program that reads what only a vertex shader made for it writes (a host without
+        // barycentrics) gets one; if none can be made, the host refuses the pipeline.
+        let own_vs = ps_translated
+            .as_ref()
+            .filter(|t| leonida_shader::emit::needs_own_mesh_vs(&t.host.dxil))
+            .and_then(|t| {
+                let made = leonida_shader::emit::mesh_emu_vs_for(&emu.layout, &t.host.dxil);
+                if made.is_none() {
+                    tracing::warn!(?shaders, "no emulated mesh vertex shader for this pixel program");
+                }
+                made
+            });
+        let vs = own_vs.as_deref().unwrap_or(&emu.vs);
         let desc = D3D12_GRAPHICS_PIPELINE_STATE_DESC {
             // SAFETY: a borrowed pointer the description never releases.
             pRootSignature: unsafe { std::mem::transmute_copy(&root) },
-            VS: bytecode(&emu.vs),
+            VS: bytecode(vs),
             PS: ps_code,
             BlendState: host_blend(&g.blend, &g.targets),
             SampleMask: g.sample_mask,
-            RasterizerState: g.rasterizer,
+            RasterizerState: host_rasterizer(&g.rasterizer),
             DepthStencilState: g.depth,
             PrimitiveTopologyType: D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE,
             NumRenderTargets: g.targets.NumRenderTargets,
@@ -1298,7 +1331,7 @@ impl HostPipeline {
             ..Default::default()
         };
         let state = g.describe();
-        let name = super::library::name("mesh emulated graphics", &root_blob, &[&emu.vs, &code_bytes(&ps_code)], &state);
+        let name = super::library::name("mesh emulated graphics", &root_blob, &[vs, &code_bytes(&ps_code)], &state);
         let library_name = library.name(&name);
         let made = if depth_bounds_on(host, g) {
             graphics_depth_bounds_pipeline(&host.device, &root, &desc, g.depth1(), library_name.as_deref())
@@ -1528,7 +1561,7 @@ fn mesh_pipeline(
             ps: Sub(D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_PS, ps),
             blend: Sub(D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_BLEND, host_blend(&g.blend, &g.targets)),
             mask: Sub(D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_SAMPLE_MASK, g.sample_mask),
-            raster: Sub(D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_RASTERIZER, g.rasterizer),
+            raster: Sub(D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_RASTERIZER, host_rasterizer(&g.rasterizer)),
             depth,
             targets: Sub(D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_RENDER_TARGET_FORMATS, g.targets),
             dsv: Sub(D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_DEPTH_STENCIL_FORMAT, g.depth_format),
@@ -1927,7 +1960,7 @@ mod tests {
             PS: code(&ps),
             BlendState: g.blend,
             SampleMask: g.sample_mask,
-            RasterizerState: g.rasterizer,
+            RasterizerState: host_rasterizer(&g.rasterizer),
             DepthStencilState: g.depth,
             IBStripCutValue: g.strip_cut,
             PrimitiveTopologyType: D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE,
@@ -2268,7 +2301,7 @@ mod tests {
                 PS: code(&ps),
                 BlendState: g.blend,
                 SampleMask: g.sample_mask,
-                RasterizerState: g.rasterizer,
+                RasterizerState: host_rasterizer(&g.rasterizer),
                 DepthStencilState: g.depth,
                 IBStripCutValue: g.strip_cut,
                 PrimitiveTopologyType: D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE,

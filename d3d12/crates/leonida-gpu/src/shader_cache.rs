@@ -485,6 +485,8 @@ fn encode(s: &HostShader) -> Vec<u8> {
         out.extend(&m.vs);
         word(&mut out, m.max_primitives);
         word(&mut out, m.group_bytes);
+        word(&mut out, m.layout.len() as u32);
+        out.extend(&m.layout);
     }
     out
 }
@@ -582,6 +584,7 @@ fn decode(bytes: &[u8]) -> Option<HostShader> {
             vs: r.list()?,
             max_primitives: r.word()?,
             group_bytes: r.word()?,
+            layout: r.list()?,
         });
     }
     r.0.is_empty().then_some(HostShader {

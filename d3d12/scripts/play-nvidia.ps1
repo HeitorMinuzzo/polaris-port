@@ -65,6 +65,8 @@
 #                  instead of the built-in key caps
 # -DryRun          prints the settings this start would run with (after the F1 menu's saved ones) and stops: nothing
 #                  is built or started
+# -PrecompileOnly  builds if needed and precompiles the shaders and pipelines with this start's settings, then stops
+#                  without starting the game (the next start finds them in the cache)
 # Run it from a normal window, not as administrator: the driver then keeps its shader cache elsewhere.
 param(
     [Parameter(Mandatory)][string]$Exe,
@@ -97,6 +99,7 @@ param(
     [string]$PcGlyphs,
     [uint32]$WindowsBarMB,
     [switch]$DryRun,
+    [switch]$PrecompileOnly,
     # The switches the user typed, by this script's names, when another script starts this one with switches of its
     # own (scripts\play-d3d12.ps1's Series X default): they win over the F1 menu's saved values. Unset: this start's.
     [string[]]$Typed,
@@ -956,6 +959,10 @@ if (-not $NoPrecompile) {
         if ($null -eq $logWas) { Remove-Item Env:LEONIDA_LOG -ErrorAction SilentlyContinue } else { $env:LEONIDA_LOG = $logWas }
         Pop-Location
     }
+}
+if ($PrecompileOnly) {
+    if ($NoPrecompile) { Write-Host '-PrecompileOnly with -NoPrecompile: nothing to do.' } else { Write-Host 'Precompiled; the game was not started (-PrecompileOnly).' }
+    return
 }
 $stamp = Get-Date -Format 'MMdd-HHmmss'
 if ($Capture) {

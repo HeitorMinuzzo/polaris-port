@@ -49,6 +49,8 @@ pub fn run(
 
     if execute {
         check_cpu_features()?;
+        // `LEONIDA_RAM_MB`: a maximum for the process's working set.
+        leonida_hle::ram_budget::start();
     }
     // A title that relaunched itself: the old process must be gone first.
     leonida_hle::modules::lifecycle::wait_for_previous();

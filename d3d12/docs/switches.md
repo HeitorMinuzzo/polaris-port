@@ -6,7 +6,7 @@ It says which names exist and what the code's own comments say of them. It is **
 settings and says nothing of what a switch gains: for that read [findings.md](findings.md) first,
 and [how to measure frame rates](../../docs/measuring_fps.md) before trying one.
 
-694 names; 654 have a sentence of a comment below, the others no comment or only a bare list.
+696 names; 656 have a sentence of a comment below, the others no comment or only a bare list.
 
 - **Kind**: how the code reads it, where that can be told. "see the code" is a number, a path, a list or a
   switch read some other way; its default is not given here.
@@ -79,6 +79,7 @@ and [how to measure frame rates](../../docs/measuring_fps.md) before trying one.
 | `LEONIDA_PLAYER_VEHICLE_AT` | see the code |  |  |  | `leonida/player_context.rs` | ... is null on foot (for a measured offset; none is known). - `LEONIDA_PLAYER_VEHICLE_AT=0x&lt;offset in the image&gt;`: a global of the title that holds the player's vehicle and is null on foot.... |
 | `LEONIDA_POKE` | see the code |  |  |  | `leonida/run.rs` | `LEONIDA_POKE=&lt;rva&gt;:&lt;byte&gt;,...` (hex) writes the byte at each title+rva twice a second. |
 | `LEONIDA_PORT_DESCRIPTORS` | see the code | yes | yes | yes | `leonida/run.rs` +4 | ...e, and the per-frame look at every changed heap page goes (`LEONIDA_PORT_DESCRIPTORS=1`, off by default; read in [`on`]).... |
+| `LEONIDA_RAM_MB` | see the code |  |  |  | `leonida/run.rs` +2 | A budget for the RAM the process holds (`LEONIDA_RAM_MB`). |
 | `LEONIDA_RDNA_FLOAT` | see the code |  |  | yes | `leonida/translate.rs` +1 | `LEONIDA_RDNA_FLOAT`: a set of [`rdna`]'s bits (decimal or `0x` hex); all of them when it is unset, `0` none. |
 | `LEONIDA_RECORD` | see the code |  |  |  | `leonida/replay.rs` +2 | On with `LEONIDA_RECORD=&lt;folder&gt;` only; without it nothing is hooked. |
 | `LEONIDA_RELAY` | see the code |  | yes |  | `leonida/leonida.rs` +8 | The relay's first stage (`LEONIDA_RELAY=1`; off by default; it turns [`late`] on at stage 3 unless `LEONIDA_LATE_WAIT` says another stage, and is off with it, in the timing run and with kept snapshots). |
@@ -677,6 +678,7 @@ and [how to measure frame rates](../../docs/measuring_fps.md) before trying one.
 | `LEONIDA_PROMPTS_SWITCH_MS` | see the code |  |  |  | `leonida-hle/modules/gameinput/family.rs` | Only the change after it waits, `LEONIDA_PROMPTS_SWITCH_MS` (300 ms) from that switch: input from another family inside that time is ignored, not queued, so two devices used at once cannot make the answer flicker faster... |
 | `LEONIDA_PS_GLYPHS` | see the code |  |  |  | `leonida-hle/modules/glyphs.rs` +1 | ...he archive) \| \| \| PlayStation \| `ps_prompt_glyphs.gfx`, or `LEONIDA_PS_GLYPHS` \| `tools/ps_prompt_glyphs.py` \| \| keyboard and mouse \| `pc_prompt_glyphs.gfx`, or `LEONIDA_PC_GLYPHS` \| `tools/pc_prompt_glyphs.py` \| \| PlayS... |
 | `LEONIDA_PS_LIVE_GLYPHS` | see the code |  |  |  | `leonida-hle/modules/glyphs.rs` | ...oard, following a switch \| `ps_live_prompt_glyphs.gfx`, or `LEONIDA_PS_LIVE_GLYPHS` \| `tools/live_prompt_glyphs.py` \| How the swap finds the stream without the archive's table of contents (encrypted, and not used by this... |
+| `LEONIDA_RAM_FREE_MB` | see the code |  |  |  | `leonida-hle/ram_budget.rs` | `LEONIDA_RAM_MB=auto`: the maximum follows the RAM the system has available, a second at a time, so that `LEONIDA_RAM_FREE_MB` stay available (by default an eighth of the PC's RAM, 1024 to 6144 MB: 2048 on a 16 GB PC). |
 | `LEONIDA_RELAUNCHED_FROM` | see the code |  |  |  | `leonida-hle/modules/lifecycle.rs` |  |
 | `LEONIDA_SECTION_WINDOW` | see the code |  |  |  | `leonida-hle/modules/xmem.rs` | `LEONIDA_SECTION_WINDOW=0`: a view for each write, as before. |
 | `LEONIDA_STREAM_NOTICE` | see the code |  |  |  | `leonida-hle/modules/xmem.rs` | `LEONIDA_STREAM_NOTICE=0`: not told; what is then done is `LEONIDA_PAGE_WRITES`' to say (`leonida_gpu::title_memory_written`). |

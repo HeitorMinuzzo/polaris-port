@@ -17,6 +17,7 @@ mod image_watch;
 pub use leonida_gpu::frame_phase;
 
 pub mod modules;
+pub mod ram_budget;
 mod registry;
 pub mod runtime;
 

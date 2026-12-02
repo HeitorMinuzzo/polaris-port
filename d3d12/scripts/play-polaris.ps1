@@ -39,11 +39,16 @@
 #                 engine.rs (GPL-3.0-or-later). 'low' (default): volumetrics 128, LOD scale 0.05, small objects culled
 #                 at 3.5, vehicle LOD bias 1.5, and lower trees, water, reflections and terrain detail; 'lowest': also
 #                 no sun shadows; 'none': the title's own settings.
+# -Ram            LEONIDA_RAM_MB, a hard maximum for the process's working set (leonida-hle's ram_budget.rs, from
+#                 xcl-dev/xcl): 'auto' keeps an eighth of the PC's RAM available (2 GB on 16 GB) by letting Windows
+#                 take the pages used least out of the process; a number is a fixed maximum in MB; 'off' (default)
+#                 none. Pages taken out come back with a soft fault, so watch for stutter.
 # All of it is a starting point, not a measurement on an RX 580: compare with the F3 panel.
 param(
     [string]$Skip = 'bvhskin,killfx',
     [ValidateSet('-2', '-1', '0', '1', 'as-set')][string]$TitleHighest = '-1',
     [ValidateSet('low', 'lowest', 'none')][string]$Patches = 'low',
+    [ValidatePattern('^(off|auto|[0-9]+)$')][string]$Ram = 'off',
     [switch]$NoWaterLight,
     [switch]$StreamBound,
     [ValidateSet('1080', '720', '540', '480')][string]$Lowest = '540',
@@ -62,6 +67,7 @@ $weak = @{
 }
 if ($StreamBound) { $weak.LEONIDA_STREAM_BOUND = '1' }
 if ($TitleHighest -ne 'as-set') { $weak.LEONIDA_TITLE_HIGHEST = $TitleHighest }
+if ($Ram -ne 'off') { $weak.LEONIDA_RAM_MB = $Ram }
 if ($Skip -eq 'balanced') { $Skip = 'bvhskin,killfx,fog,fogvol,cloudbake,farshadow,bloodcut,blooddecal,ptfxhit' }
 if ($Skip -and $Skip -ne 'none') {
     $files = foreach ($group in $Skip -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ }) {

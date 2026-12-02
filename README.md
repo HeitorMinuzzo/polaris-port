@@ -77,6 +77,7 @@ trabalho da placa, com o perfil Series S e resolução dinâmica a partir de 540
 | `-Patches lowest` | qualidade reduzida escrita no código do jogo em memória: `low` (padrão) baixa volumétricos, distância de detalhe, árvores, água, reflexos e terreno; `lowest` tira também as sombras do sol; `none` deixa como o jogo define. Os arquivos em disco não são tocados, e nada é escrito se algum trecho não tiver os bytes esperados |
 | `-Skip balanced` | grupos de passadas deixadas de fora ([lista](d3d12/scripts/skip/README.md)): `bvhskin,killfx` por padrão; `balanced` tira também nuvens, neblina, sombras distantes, sangue e partículas de impacto; `none` não tira nada |
 | `-TitleHighest as-set` | a prioridade das threads "mais altas" do jogo (-1 por padrão, abaixo do normal: em 6 núcleos elas ocupavam todos e travavam as threads que o quadro espera) |
+| `-Ram auto` | limita a memória em uso do processo para que sobre RAM livre (um oitavo da RAM do PC: 2 GB em 16 GB); o Windows tira do processo as páginas menos usadas, que voltam com uma falta de página leve. Um número é um limite fixo em MB; `off` (padrão) não limita. Observe se aparecem travadas |
 | `-DryRun` | mostra as configurações que seriam usadas e para |
 
 O `-Fsr` precisa da DLL assinada da AMD, `amd_fidelityfx_upscaler_dx12.dll` (FidelityFX SDK 2.x, pasta `signedbin`,
@@ -111,6 +112,8 @@ programas.
     placa não tem mesh shaders (`LEONIDA_MESH_EMULATE=1` força, `=0` desliga; `LEONIDA_MESH_EMU_MB` e
     `LEONIDA_MESH_EMU_PASSES` dão o tamanho do buffer e as passadas). Portado do código do SimLauncher de Simo
     (@Nharzallah), como o victory-rx580 o traz, sobre o desenho original de EduBertozzi.
+- `leonida-hle`: `LEONIDA_RAM_MB`, um limite para a memória em uso do processo (`auto`: segue a RAM livre, deixando
+  `LEONIDA_RAM_FREE_MB` disponíveis), portado do `ram_budget.rs` do [xcl-dev/xcl](https://github.com/xcl-dev/xcl).
 - `d3d12/scripts/play-polaris.ps1`: o iniciador para PCs simples.
 
 Todas as opções estão em [d3d12/docs/switches.md](d3d12/docs/switches.md).
@@ -129,6 +132,7 @@ Este projeto é um fork e continua o trabalho de muita gente, sob a mesma licen�
   e [LilBigJP/ztrx-ps5-save-import](https://github.com/LilBigJP/ztrx-ps5-save-import).
 - Simo (@Nharzallah), autor do SimLauncher, cujo código de mesh shaders emulados (como o victory-rx580 o traz) é a
   base da etapa 3; e EduBertozzi, de quem vem o desenho original dessa emulação.
+- [xcl-dev/xcl](https://github.com/xcl-dev/xcl) (GPL-3.0-or-later): o limite de RAM do processo (`ram_budget.rs`).
 - [Mesa](https://gitlab.freedesktop.org/mesa/mesa), [LLVM](https://llvm.org/),
   [SPIRV-Tools](https://github.com/KhronosGroup/SPIRV-Tools), [libHttpClient](https://github.com/microsoft/libHttpClient)
   e [rpf9-explorer](https://github.com/breadbbbb/rpf9-explorer), usados como referência ou como código de terceiros.

@@ -229,6 +229,7 @@ fn ray_query_program() -> HostShader {
             lifted: [1, 0],
             why: None,
         },
+        mesh_emulation: None,
     }
 }
 

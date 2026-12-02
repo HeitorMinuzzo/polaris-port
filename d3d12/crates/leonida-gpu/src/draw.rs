@@ -5350,9 +5350,230 @@ impl State {
             crate::drops::begin();
             crate::drops::note(Why::SkipList);
         }
+        let emulated = !held && self.graphics_pipeline().is_some_and(|p| p.emulated.is_some());
         let ran = !held
-            && self.prepare_for(list, false, true)
-            && match list.list.cast::<ID3D12GraphicsCommandList6>() {
+            && if emulated {
+                self.dispatch_emulated(list, x, mode)
+            } else {
+                self.prepare_for(list, false, true)
+                    && self.dispatch_mesh_host(list, x, mode)
+            };
+        if !ran {
+            DROPPED.fetch_add(1, Ordering::Relaxed);
+            crate::drops::count_noted(Kind::Draw, Why::Other);
+            #[cfg(feature = "diagnostics")]
+            dropped(self.pipeline);
+        }
+    }
+
+    /// polaris-port: a mesh dispatch of `x` groups with a pipeline emulated by a compute and a
+    /// vertex shader (`crate::pipeline::host::Emulated`): the compute form, with the draw's root
+    /// arguments, writes as many groups as the output buffer holds, the vertex shader draws them
+    /// (an instance a group), and again until all `x` are drawn. The buffer stays in the unordered
+    /// access state between uses.
+    fn dispatch_emulated(&mut self, list: &HostList, x: u32, mode: u8) -> bool {
+        crate::drops::begin();
+        let Some(p) = self.graphics_pipeline() else {
+            crate::drops::note(crate::pipeline::why_gone(self.pipeline as This));
+            return false;
+        };
+        let Some(emu) = p.emulated.as_deref() else {
+            return false;
+        };
+        let Some((capacity, gpu)) = emulated_buffer(emu) else {
+            return false;
+        };
+        #[cfg(feature = "diagnostics")]
+        list.note_op(|| self.op_text(format!("mesh {x} emulated"), false));
+        let mut done = 0;
+        while done < x {
+            let n = (x - done).min(capacity);
+            let ran = self.emulated_pass(
+                list,
+                emu,
+                mode,
+                |l| {
+                    let ctrl = [done, 0, capacity, 0];
+                    // SAFETY: an open list with the compute form bound; the buffer lives as long
+                    // as the host.
+                    unsafe {
+                        l.SetComputeRoot32BitConstants(emu.cs_ctrl, 4, ctrl.as_ptr().cast(), 0);
+                        l.SetComputeRootUnorderedAccessView(emu.cs_uav(), gpu);
+                        l.Dispatch(n, 1, 1);
+                    }
+                },
+                |l| {
+                    let ctrl = [0, 0, capacity, 0];
+                    // SAFETY: an open list with the graphics form bound.
+                    unsafe {
+                        l.SetGraphicsRoot32BitConstants(emu.vs_ctrl(), 4, ctrl.as_ptr().cast(), 0);
+                        l.DrawInstanced(3 * emu.max_primitives, n, 0, 0);
+                    }
+                },
+            );
+            if !ran {
+                return false;
+            }
+            done += n;
+        }
+        self.emulated_drawn(list, p, u32::MAX, x);
+        true
+    }
+
+    /// polaris-port: an indirect mesh execution of up to `max` records `stride` bytes apart
+    /// from GPU address `args` (their count at `count`, if the title gives one) with an emulated
+    /// pipeline: the converter (`crate::indirect::mesh_emu`) writes the passes' commands, and
+    /// each pass runs the compute form's and then the vertex shader's.
+    fn indirect_emulated(
+        &mut self,
+        list: &HostList,
+        p: &HostPipeline,
+        emu: &crate::pipeline::host::Emulated,
+        (args, count): (u64, Option<u64>),
+        (stride, max): (u32, u32),
+        mode: u8,
+    ) -> bool {
+        use crate::indirect::mesh_emu;
+        const UAV: D3D12_RESOURCE_STATES = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+        const ARGS: D3D12_RESOURCE_STATES = D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT;
+        if max == 0 {
+            return true;
+        }
+        let (Some((cs_signature, draw_signature)), Some((root, pso))) = (&emu.signatures, mesh_emu::converter()) else {
+            once!("an indirect mesh execution of an emulated pipeline without its command signatures or converter: dropped");
+            return false;
+        };
+        let Some((capacity, gpu)) = emulated_buffer(emu) else {
+            return false;
+        };
+        let Some((cmds, cmds_gpu, cmds_size)) = crate::host::host().and_then(|h| h.mesh_emu_commands()) else {
+            return false;
+        };
+        if !args.is_multiple_of(4) || count.is_some_and(|c| !c.is_multiple_of(4)) || !stride.is_multiple_of(4) {
+            once!("an indirect mesh execution of an emulated pipeline with unaligned records: dropped");
+            return false;
+        }
+        let Some((passes, draw_at)) = mesh_emu::passes(max, capacity, *cmds_size) else {
+            once!(max, "an indirect mesh execution of more records than the emulated commands buffer holds: dropped");
+            return false;
+        };
+        #[cfg(feature = "diagnostics")]
+        list.note_op(|| self.op_text(format!("indirect mesh max {max} emulated, {passes} passes"), false));
+        let l = &list.list;
+        let constants = [max, stride, u32::from(count.is_some()), capacity, 3 * emu.max_primitives, passes, draw_at, 0];
+        // SAFETY: an open list; the converter's own root signature and pipeline; the title's
+        // records and count read through implicit promotion from the common state, as the clamp
+        // reads them; the commands buffer lives as long as the host.
+        unsafe {
+            l.SetComputeRootSignature(root);
+            l.SetPipelineState(pso);
+            l.SetComputeRoot32BitConstants(0, 8, constants.as_ptr().cast(), 0);
+            l.SetComputeRootShaderResourceView(1, args);
+            l.SetComputeRootShaderResourceView(2, count.unwrap_or(args));
+            l.SetComputeRootUnorderedAccessView(3, *cmds_gpu);
+            l.Dispatch(1, 1, 1);
+            l.ResourceBarrier(&[crate::host::transition(cmds, UAV, ARGS)]);
+        }
+        // (the converter set a root signature and a pipeline of its own)
+        self.clamped();
+        let mut ran = true;
+        for pass in 0..passes {
+            let counted = u64::from(pass) * 4;
+            let compute_at = u64::from(mesh_emu::HEADER) + u64::from(pass * max) * u64::from(mesh_emu::COMPUTE);
+            let draw_at = u64::from(draw_at) + u64::from(pass * max) * u64::from(mesh_emu::DRAW);
+            ran = self.emulated_pass(
+                list,
+                emu,
+                mode,
+                // SAFETY (both): an open list with the form bound; the commands buffer is readable
+                // as arguments and lives as long as the host, as does the output buffer.
+                |l| unsafe {
+                    l.SetComputeRootUnorderedAccessView(emu.cs_uav(), gpu);
+                    l.ExecuteIndirect(cs_signature, max, cmds, compute_at, cmds, counted);
+                },
+                |l| unsafe { l.ExecuteIndirect(draw_signature, max, cmds, draw_at, cmds, counted) },
+            );
+            if !ran {
+                break;
+            }
+        }
+        // SAFETY: as above.
+        unsafe { l.ResourceBarrier(&[crate::host::transition(cmds, ARGS, UAV)]) };
+        if ran {
+            self.emulated_drawn(list, p, 10, max);
+        }
+        ran
+    }
+
+    /// One pass of an emulated mesh draw: the compute form bound with the draw's root arguments
+    /// and run by `compute` (which sets its control constants and the output buffer's UAV), the
+    /// output buffer made readable, the graphics form bound and `draw` run (which sets the
+    /// vertex shader's control constants), the buffer back to unordered access. False (the
+    /// buffer as it was) if a form could not be bound.
+    fn emulated_pass(
+        &mut self,
+        list: &HostList,
+        emu: &crate::pipeline::host::Emulated,
+        mode: u8,
+        compute: impl FnOnce(&ID3D12GraphicsCommandList),
+        draw: impl FnOnce(&ID3D12GraphicsCommandList),
+    ) -> bool {
+        const UAV: D3D12_RESOURCE_STATES = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+        const READ: D3D12_RESOURCE_STATES = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
+        let Some((buffer, gpu, _)) = crate::host::host().and_then(|h| h.mesh_emu_buffer()) else {
+            return false;
+        };
+        let l = &list.list;
+        // The compute form reads the draw's root arguments: the graphics side's, for this bind.
+        std::mem::swap(&mut self.compute, &mut self.graphics);
+        let bound = self.bind(list, &emu.cs, true);
+        std::mem::swap(&mut self.compute, &mut self.graphics);
+        if !bound {
+            crate::drops::note(Why::BindFailed);
+            return false;
+        }
+        compute(l);
+        // SAFETY: an open list; the buffer lives as long as the host.
+        unsafe { l.ResourceBarrier(&[crate::host::transition(buffer, UAV, READ)]) };
+        if !self.prepare_for(list, false, true) {
+            // SAFETY: as above.
+            unsafe { l.ResourceBarrier(&[crate::host::transition(buffer, READ, UAV)]) };
+            return false;
+        }
+        self.mesh_scissor(list, true, mode);
+        // SAFETY: an open list with the graphics form bound.
+        unsafe {
+            l.SetGraphicsRootShaderResourceView(emu.vs_srv, *gpu);
+            l.IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY(4));
+        }
+        draw(l);
+        // SAFETY: as above.
+        unsafe { l.ResourceBarrier(&[crate::host::transition(buffer, READ, UAV)]) };
+        self.mesh_scissor(list, false, mode);
+        true
+    }
+
+    /// After an emulated mesh draw of `x` groups (or records): the title's topology for its next
+    /// draw, and the draw counted.
+    fn emulated_drawn(&mut self, list: &HostList, p: &HostPipeline, kind: u32, x: u32) {
+        if self.topology_set {
+            self.set_topology(list, self.topology);
+        }
+        #[cfg(feature = "diagnostics")]
+        list.ran_indirect(p.pso.as_raw() as usize, &p.name, kind, x, &self.user);
+        #[cfg(not(feature = "diagnostics"))]
+        let _ = (kind, x);
+        // (what the mesh program stores, it stores from the compute form)
+        if let Some(emu) = p.emulated.as_deref() {
+            self.drew(Some(&emu.cs));
+        }
+        self.drew(Some(p));
+        DRAWN.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// [`State::dispatch_mesh`] on a host with mesh shaders, its pipeline bound.
+    fn dispatch_mesh_host(&mut self, list: &HostList, x: u32, mode: u8) -> bool {
+        match list.list.cast::<ID3D12GraphicsCommandList6>() {
                 Ok(l6) => {
                     #[cfg(feature = "diagnostics")]
                     list.note_op(|| self.op_text(format!("mesh {x}"), false));
@@ -5374,13 +5595,7 @@ impl State {
                     true
                 }
                 Err(_) => false,
-            };
-        if !ran {
-            DROPPED.fetch_add(1, Ordering::Relaxed);
-            crate::drops::count_noted(Kind::Draw, Why::Other);
-            #[cfg(feature = "diagnostics")]
-            dropped(self.pipeline);
-        }
+            }
     }
 
     /// The walls trace (`crate::host::walls_trace`): one log line per
@@ -6724,6 +6939,21 @@ impl State {
             why("mesh draws are switched off (LEONIDA_MESH_TEST=skip)");
             return false;
         }
+        // polaris-port: an emulated mesh pipeline reads the title's records itself, no clamp.
+        if kind == MESH
+            && let Some(emu) = p.emulated.as_deref()
+        {
+            args.refresh(list, arguments, len);
+            if let Some((s, at)) = &counter {
+                s.refresh(list, *at, 4);
+            }
+            let count_gpu = counter.as_ref().map(|(s, at)| s.gpu(*at));
+            let ran = self.indirect_emulated(list, p, emu, (args.gpu(arguments), count_gpu), (stride, max), mode);
+            if !ran {
+                why("emulated mesh execution not run");
+            }
+            return ran;
+        }
         // Renderer port 1: arguments (or their count) in the title's memory
         // read in place ([`in_place_order`]): clamped alone, right before their
         // execution, never ahead in a batch or window.
@@ -6930,6 +7160,19 @@ impl State {
         }
         true
     }
+}
+
+/// polaris-port: the groups the output buffer of emulated mesh programs holds of `emu`'s (at
+/// most 65,535: a dispatch's), and its GPU address. `None` (said once) if there is no buffer or
+/// not one group fits.
+fn emulated_buffer(emu: &crate::pipeline::host::Emulated) -> Option<(u32, u64)> {
+    let (_, gpu, size) = crate::host::host()?.mesh_emu_buffer()?;
+    let capacity = u32::try_from(size / u64::from(emu.group_bytes.max(1))).unwrap_or(u32::MAX).min(65_535);
+    if capacity == 0 {
+        once!("an emulated mesh program's group needs more than its buffer (LEONIDA_MESH_EMU_MB): dropped");
+        return None;
+    }
+    Some((capacity, *gpu))
 }
 
 /// `DispatchX`: the counts are threads (the console's dispatch initiator bit

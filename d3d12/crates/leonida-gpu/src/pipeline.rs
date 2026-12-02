@@ -820,7 +820,11 @@ pub(crate) fn host_pipeline_masked<'a>(this: This, bound: &host::TargetFormats) 
             let before = p.shaders.iter().find(|s| matches!(s.stage, "vertex" | "mesh"));
             // (Not on this thread: a stage not translated yet leaves it for a later draw.)
             let position_row = match (ps, before) {
-                (Some(_), Some(before)) => leonida_shader::emit::position_row(&before.translation_made()?.host.dxil),
+                (Some(_), Some(before)) => {
+                    let host = &before.translation_made()?.host;
+                    // (an emulated mesh program's outputs are its vertex shader's)
+                    leonida_shader::emit::position_row(host.mesh_emulation.as_ref().map_or(&host.dxil, |m| &m.vs))
+                }
                 _ => None,
             };
             p.masked

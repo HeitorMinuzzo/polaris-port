@@ -599,6 +599,144 @@ fn biased_root_srvs(root_srvs: &[(u8, u32)], user_data: &[leonida_shader::emit::
         .fold(0, |mask, (at, _)| mask | 1 << at)
 }
 
+/// The root parameters of `stages` (appended to `params`, their descriptor ranges to `ranges`,
+/// their static samplers to `samplers`) and where each stage's bindings went.
+// (boxed: the table parameters point at the ranges, which must not move as the list grows)
+#[allow(clippy::vec_box)]
+fn stage_params(
+    stages: &[(&Arc<Shader>, D3D12_SHADER_VISIBILITY)],
+    aniso_point_mip_supported: bool,
+    params: &mut Vec<D3D12_ROOT_PARAMETER1>,
+    ranges: &mut Vec<Box<D3D12_DESCRIPTOR_RANGE1>>,
+    samplers: &mut Vec<D3D12_STATIC_SAMPLER_DESC>,
+) -> Option<Vec<Stage>> {
+    let mut bound = Vec::new();
+    for &(shader, visibility) in stages {
+        let t = &shader.translated()?.host;
+        let mut stage = Stage {
+            shader: shader.clone(),
+            user_data: None,
+            root_cbvs: Vec::new(),
+            root_srvs: Vec::new(),
+            root_srvs_biased: 0,
+            root_uavs: Vec::new(),
+        };
+        let dwords = t.user_data_dwords();
+        if dwords > 0 {
+            stage.user_data = Some((params.len() as u32, dwords));
+            params.push(D3D12_ROOT_PARAMETER1 {
+                ParameterType: D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS,
+                Anonymous: D3D12_ROOT_PARAMETER1_0 {
+                    Constants: D3D12_ROOT_CONSTANTS {
+                        ShaderRegister: 0,
+                        RegisterSpace: USER_DATA_SPACE,
+                        Num32BitValues: dwords,
+                    },
+                },
+                ShaderVisibility: visibility,
+            });
+        }
+        for (slots, kind, out) in [
+            (
+                &t.root_cbvs,
+                D3D12_ROOT_PARAMETER_TYPE_CBV,
+                &mut stage.root_cbvs,
+            ),
+            (
+                &t.root_srvs,
+                D3D12_ROOT_PARAMETER_TYPE_SRV,
+                &mut stage.root_srvs,
+            ),
+            (
+                &t.root_uavs,
+                D3D12_ROOT_PARAMETER_TYPE_UAV,
+                &mut stage.root_uavs,
+            ),
+        ] {
+            for &slot in slots {
+                let uav = kind == D3D12_ROOT_PARAMETER_TYPE_UAV;
+                // Ours, not the title's, stay root descriptors: the
+                // table of strides, the directory of title memory by
+                // address and its fault notes.
+                let ours = if uav {
+                    slot == leonida_shader::emit::SLOT_FAULTS
+                } else {
+                    slot == leonida_shader::emit::SLOT_STRIDES
+                        || slot == leonida_shader::emit::SLOT_TABLE_STRIDES
+                        || slot == leonida_shader::emit::SLOT_MEMORY
+                        // (a hardware ray tracing structure, `LEONIDA_HW_RT`)
+                        || (leonida_shader::emit::SLOT_TLAS_BASE..=leonida_shader::emit::SLOT_TLAS_MAX)
+                            .contains(&slot)
+                };
+                if (uav || kind == D3D12_ROOT_PARAMETER_TYPE_SRV) && !ours && bounded_root_srvs() {
+                    // A one-view table: the view's size bounds the
+                    // reads (and a root UAV's writes), which a root
+                    // descriptor leaves unbounded.
+                    // (Our own table of strides stays a descriptor.)
+                    ranges.push(Box::new(D3D12_DESCRIPTOR_RANGE1 {
+                        RangeType: if uav {
+                            D3D12_DESCRIPTOR_RANGE_TYPE_UAV
+                        } else {
+                            D3D12_DESCRIPTOR_RANGE_TYPE_SRV
+                        },
+                        NumDescriptors: 1,
+                        BaseShaderRegister: u32::from(slot),
+                        RegisterSpace: ROOT_CBV_SPACE,
+                        Flags: D3D12_DESCRIPTOR_RANGE_FLAG_DESCRIPTORS_VOLATILE
+                            | D3D12_DESCRIPTOR_RANGE_FLAG_DATA_VOLATILE,
+                        OffsetInDescriptorsFromTableStart: 0,
+                    }));
+                    let range: *const D3D12_DESCRIPTOR_RANGE1 = &**ranges.last()?;
+                    out.push((slot, params.len() as u32));
+                    params.push(D3D12_ROOT_PARAMETER1 {
+                        ParameterType: D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE,
+                        Anonymous: D3D12_ROOT_PARAMETER1_0 {
+                            DescriptorTable: D3D12_ROOT_DESCRIPTOR_TABLE1 {
+                                NumDescriptorRanges: 1,
+                                pDescriptorRanges: range,
+                            },
+                        },
+                        ShaderVisibility: visibility,
+                    });
+                    continue;
+                }
+                out.push((slot, params.len() as u32));
+                params.push(D3D12_ROOT_PARAMETER1 {
+                    ParameterType: kind,
+                    Anonymous: D3D12_ROOT_PARAMETER1_0 {
+                        Descriptor: D3D12_ROOT_DESCRIPTOR1 {
+                            ShaderRegister: u32::from(slot),
+                            RegisterSpace: ROOT_CBV_SPACE,
+                            Flags: D3D12_ROOT_DESCRIPTOR_FLAG_DATA_VOLATILE,
+                        },
+                    },
+                    ShaderVisibility: visibility,
+                });
+            }
+        }
+        stage.root_srvs_biased = biased_root_srvs(&stage.root_srvs, &t.user_data);
+        for (n, s) in t.static_samplers.iter().enumerate() {
+            samplers.push(D3D12_STATIC_SAMPLER_DESC {
+                Filter: D3D12_FILTER(static_filter(shader, s.filter_for_host(aniso_point_mip_supported)) as i32),
+                AddressU: D3D12_TEXTURE_ADDRESS_MODE(s.address[0] as i32),
+                AddressV: D3D12_TEXTURE_ADDRESS_MODE(s.address[1] as i32),
+                AddressW: D3D12_TEXTURE_ADDRESS_MODE(s.address[2] as i32),
+                MipLODBias: s.mip_lod_bias,
+                MaxAnisotropy: s.max_anisotropy,
+                ComparisonFunc: D3D12_COMPARISON_FUNC(s.comparison as i32),
+                BorderColor: D3D12_STATIC_BORDER_COLOR(s.border as i32),
+                MinLOD: s.min_lod,
+                MaxLOD: s.max_lod,
+                ShaderRegister: n as u32,
+                RegisterSpace: SAMPLER_SPACE,
+                ShaderVisibility: visibility,
+            });
+        }
+        bound.push(stage);
+    }
+    Some(bound)
+}
+
 pub(crate) struct HostPipeline {
     /// A compute pipeline (else graphics).
     pub(crate) compute: bool,
@@ -624,6 +762,82 @@ pub(crate) struct HostPipeline {
     /// Leonida: a mesh pipeline made again with the amplification stage in front of its mesh stage,
     /// and the root parameter of the record that stage reads (`crate::indirect::amplify`).
     pub(crate) amplify: Option<(ID3D12PipelineState, u32)>,
+    /// polaris-port: a mesh pipeline emulated by a compute and a vertex shader ([`Emulated`]).
+    pub(crate) emulated: Option<Box<Emulated>>,
+}
+
+/// polaris-port: a mesh pipeline on a host without mesh shaders
+/// (`leonida_shader::emit::MeshEmulation`): the host pipeline is the graphics form, the
+/// translation's vertex shader with the pixel stage, and this is the compute form of the mesh
+/// program, bound with the draw's root arguments. A dispatch of x groups runs the compute form
+/// over the slots of the output buffer (`crate::host::Host::mesh_emu_buffer`), then draws them,
+/// as many times as the buffer needs. After Simo (@Nharzallah)'s SimLauncher source as
+/// bymsec/victory-rx580 carries it (GPL-3.0-or-later), on EduBertozzi's design.
+pub(crate) struct Emulated {
+    /// The compute pipeline: the mesh stage only.
+    pub(crate) cs: HostPipeline,
+    /// Its root parameters: the control constants (`b0` in
+    /// `leonida_shader::emit::MESH_EMU_SPACE`), then the buffer's UAV.
+    pub(crate) cs_ctrl: u32,
+    /// The graphics form's: the buffer's SRV, then the control constants.
+    pub(crate) vs_srv: u32,
+    pub(crate) max_primitives: u32,
+    pub(crate) group_bytes: u32,
+    /// The command signatures of its indirect executions (`crate::indirect::mesh_emu`): the
+    /// compute form's, the vertex shader's (`None` if the host refused them: those are dropped).
+    pub(crate) signatures: Option<(ID3D12CommandSignature, ID3D12CommandSignature)>,
+}
+
+impl Emulated {
+    pub(crate) fn cs_uav(&self) -> u32 {
+        self.cs_ctrl + 1
+    }
+
+    pub(crate) fn vs_ctrl(&self) -> u32 {
+        self.vs_srv + 1
+    }
+}
+
+/// The parameters of an emulated mesh program's control constants and buffer view.
+fn mesh_emu_params(view: D3D12_ROOT_PARAMETER_TYPE, visibility: D3D12_SHADER_VISIBILITY) -> [D3D12_ROOT_PARAMETER1; 2] {
+    use leonida_shader::emit::{MESH_EMU_CONSTANTS, MESH_EMU_SPACE};
+    let constants = D3D12_ROOT_PARAMETER1 {
+        ParameterType: D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS,
+        Anonymous: D3D12_ROOT_PARAMETER1_0 {
+            Constants: D3D12_ROOT_CONSTANTS { ShaderRegister: 0, RegisterSpace: MESH_EMU_SPACE, Num32BitValues: MESH_EMU_CONSTANTS },
+        },
+        ShaderVisibility: visibility,
+    };
+    let view = D3D12_ROOT_PARAMETER1 {
+        ParameterType: view,
+        Anonymous: D3D12_ROOT_PARAMETER1_0 {
+            Descriptor: D3D12_ROOT_DESCRIPTOR1 {
+                ShaderRegister: 0,
+                RegisterSpace: MESH_EMU_SPACE,
+                Flags: D3D12_ROOT_DESCRIPTOR_FLAG_DATA_VOLATILE,
+            },
+        },
+        ShaderVisibility: visibility,
+    };
+    // (the compute form's constants first, the graphics form's view)
+    if view.ParameterType == D3D12_ROOT_PARAMETER_TYPE_UAV { [constants, view] } else { [view, constants] }
+}
+
+/// Whether a pipeline with `g` gets the depth bounds test (the host may lack it: said a few times).
+fn depth_bounds_on(host: &crate::host::Host, g: &GraphicsState) -> bool {
+    if !g.depth_bounds {
+        return false;
+    }
+    if host.depth_bounds() {
+        return true;
+    }
+    static SEEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    if SEEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 4 {
+        tracing::warn!(
+            "a pipeline enables the depth bounds test, which the host GPU does not support: its draws pass at every depth"
+        );
+    }
+    false
 }
 
 /// Logs a pipeline that gets no host pipeline, once per reason.
@@ -672,6 +886,11 @@ impl HostPipeline {
             stages.extend(find("pixel").map(|ps| (ps, D3D12_SHADER_VISIBILITY_PIXEL)));
             stages
         };
+        if let Some(ms) = mesh
+            && ms.translated()?.host.mesh_emulation.is_some()
+        {
+            return Self::emulated(shaders, ms, find("pixel"), g);
+        }
         if mesh.is_some() && !host()?.mesh_shaders() {
             return refuse("the host GPU has no mesh shaders (or no shader model 6.6)", shaders);
         }
@@ -688,130 +907,7 @@ impl HostPipeline {
         // signature is made.
         let mut ranges: Vec<Box<D3D12_DESCRIPTOR_RANGE1>> = Vec::new();
         let mut samplers = Vec::new();
-        let mut bound = Vec::new();
-        for &(shader, visibility) in &stages {
-            let t = &shader.translated()?.host;
-            let mut stage = Stage {
-                shader: shader.clone(),
-                user_data: None,
-                root_cbvs: Vec::new(),
-                root_srvs: Vec::new(),
-                root_srvs_biased: 0,
-                root_uavs: Vec::new(),
-            };
-            let dwords = t.user_data_dwords();
-            if dwords > 0 {
-                stage.user_data = Some((params.len() as u32, dwords));
-                params.push(D3D12_ROOT_PARAMETER1 {
-                    ParameterType: D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS,
-                    Anonymous: D3D12_ROOT_PARAMETER1_0 {
-                        Constants: D3D12_ROOT_CONSTANTS {
-                            ShaderRegister: 0,
-                            RegisterSpace: USER_DATA_SPACE,
-                            Num32BitValues: dwords,
-                        },
-                    },
-                    ShaderVisibility: visibility,
-                });
-            }
-            for (slots, kind, out) in [
-                (
-                    &t.root_cbvs,
-                    D3D12_ROOT_PARAMETER_TYPE_CBV,
-                    &mut stage.root_cbvs,
-                ),
-                (
-                    &t.root_srvs,
-                    D3D12_ROOT_PARAMETER_TYPE_SRV,
-                    &mut stage.root_srvs,
-                ),
-                (
-                    &t.root_uavs,
-                    D3D12_ROOT_PARAMETER_TYPE_UAV,
-                    &mut stage.root_uavs,
-                ),
-            ] {
-                for &slot in slots {
-                    let uav = kind == D3D12_ROOT_PARAMETER_TYPE_UAV;
-                    // Ours, not the title's, stay root descriptors: the
-                    // table of strides, the directory of title memory by
-                    // address and its fault notes.
-                    let ours = if uav {
-                        slot == leonida_shader::emit::SLOT_FAULTS
-                    } else {
-                        slot == leonida_shader::emit::SLOT_STRIDES
-                            || slot == leonida_shader::emit::SLOT_TABLE_STRIDES
-                            || slot == leonida_shader::emit::SLOT_MEMORY
-                            // (a hardware ray tracing structure, `LEONIDA_HW_RT`)
-                            || (leonida_shader::emit::SLOT_TLAS_BASE..=leonida_shader::emit::SLOT_TLAS_MAX)
-                                .contains(&slot)
-                    };
-                    if (uav || kind == D3D12_ROOT_PARAMETER_TYPE_SRV) && !ours && bounded_root_srvs() {
-                        // A one-view table: the view's size bounds the
-                        // reads (and a root UAV's writes), which a root
-                        // descriptor leaves unbounded.
-                        // (Our own table of strides stays a descriptor.)
-                        ranges.push(Box::new(D3D12_DESCRIPTOR_RANGE1 {
-                            RangeType: if uav {
-                                D3D12_DESCRIPTOR_RANGE_TYPE_UAV
-                            } else {
-                                D3D12_DESCRIPTOR_RANGE_TYPE_SRV
-                            },
-                            NumDescriptors: 1,
-                            BaseShaderRegister: u32::from(slot),
-                            RegisterSpace: ROOT_CBV_SPACE,
-                            Flags: D3D12_DESCRIPTOR_RANGE_FLAG_DESCRIPTORS_VOLATILE
-                                | D3D12_DESCRIPTOR_RANGE_FLAG_DATA_VOLATILE,
-                            OffsetInDescriptorsFromTableStart: 0,
-                        }));
-                        let range: *const D3D12_DESCRIPTOR_RANGE1 = &**ranges.last()?;
-                        out.push((slot, params.len() as u32));
-                        params.push(D3D12_ROOT_PARAMETER1 {
-                            ParameterType: D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE,
-                            Anonymous: D3D12_ROOT_PARAMETER1_0 {
-                                DescriptorTable: D3D12_ROOT_DESCRIPTOR_TABLE1 {
-                                    NumDescriptorRanges: 1,
-                                    pDescriptorRanges: range,
-                                },
-                            },
-                            ShaderVisibility: visibility,
-                        });
-                        continue;
-                    }
-                    out.push((slot, params.len() as u32));
-                    params.push(D3D12_ROOT_PARAMETER1 {
-                        ParameterType: kind,
-                        Anonymous: D3D12_ROOT_PARAMETER1_0 {
-                            Descriptor: D3D12_ROOT_DESCRIPTOR1 {
-                                ShaderRegister: u32::from(slot),
-                                RegisterSpace: ROOT_CBV_SPACE,
-                                Flags: D3D12_ROOT_DESCRIPTOR_FLAG_DATA_VOLATILE,
-                            },
-                        },
-                        ShaderVisibility: visibility,
-                    });
-                }
-            }
-            stage.root_srvs_biased = biased_root_srvs(&stage.root_srvs, &t.user_data);
-            for (n, s) in t.static_samplers.iter().enumerate() {
-                samplers.push(D3D12_STATIC_SAMPLER_DESC {
-                    Filter: D3D12_FILTER(static_filter(shader, s.filter_for_host(aniso_point_mip_supported)) as i32),
-                    AddressU: D3D12_TEXTURE_ADDRESS_MODE(s.address[0] as i32),
-                    AddressV: D3D12_TEXTURE_ADDRESS_MODE(s.address[1] as i32),
-                    AddressW: D3D12_TEXTURE_ADDRESS_MODE(s.address[2] as i32),
-                    MipLODBias: s.mip_lod_bias,
-                    MaxAnisotropy: s.max_anisotropy,
-                    ComparisonFunc: D3D12_COMPARISON_FUNC(s.comparison as i32),
-                    BorderColor: D3D12_STATIC_BORDER_COLOR(s.border as i32),
-                    MinLOD: s.min_lod,
-                    MaxLOD: s.max_lod,
-                    ShaderRegister: n as u32,
-                    RegisterSpace: SAMPLER_SPACE,
-                    ShaderVisibility: visibility,
-                });
-            }
-            bound.push(stage);
-        }
+        let bound = stage_params(&stages, aniso_point_mip_supported, &mut params, &mut ranges, &mut samplers)?;
         // On NVIDIA a pipeline with static samplers is in the library by the
         // places of its samplers, or not at all ([`super::places`]); asked
         // before the root signature gives a sampler new to this run a place.
@@ -892,26 +988,13 @@ impl HostPipeline {
                 rects: false,
                 state: String::new(),
                 amplify: None,
+                emulated: None,
             });
         }
         let Some(g) = g else {
             return refuse("graphics state not kept (plain description)", shaders);
         };
-        let depth_bounds = if g.depth_bounds {
-            if host.depth_bounds() {
-                true
-            } else {
-                static SEEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-                if SEEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 4 {
-                    tracing::warn!(
-                        "a pipeline enables the depth bounds test, which the host GPU does not support: its draws pass at every depth"
-                    );
-                }
-                false
-            }
-        } else {
-            false
-        };
+        let depth_bounds = depth_bounds_on(host, g);
         let state = g.describe();
         if mesh.is_some() {
             // "triangles": the stream names its topology since it did not
@@ -982,6 +1065,7 @@ impl HostPipeline {
                 rects: false,
                 state: String::new(),
                 amplify,
+                emulated: None,
             });
         }
 
@@ -1132,6 +1216,141 @@ impl HostPipeline {
                 )
             },
             amplify: None,
+            emulated: None,
+        })
+    }
+
+    /// polaris-port: the host pipeline of a mesh program translated for a host without mesh
+    /// shaders ([`Emulated`]), with the pixel shader `ps` and the graphics state `g`.
+    fn emulated(
+        shaders: &[Arc<Shader>],
+        ms: &Arc<Shader>,
+        ps: Option<&Arc<Shader>>,
+        g: Option<&GraphicsState>,
+    ) -> Option<HostPipeline> {
+        let Some(g) = g else {
+            return refuse("graphics state not kept (plain description)", shaders);
+        };
+        let host = host()?;
+        let t = ms.translated()?;
+        let emu = t.host.mesh_emulation.as_ref()?;
+        let aniso = crate::sampler::aniso_point_mip(&host.device);
+        let bytecode = |b: &[u8]| D3D12_SHADER_BYTECODE { pShaderBytecode: b.as_ptr().cast(), BytecodeLength: b.len() };
+        let refused = |what: &str, e: windows::core::Error| {
+            tracing::warn!(error = %e, ?shaders, "emulated mesh {what} refused");
+            host.log_messages();
+        };
+
+        // The compute form: the mesh stage's bindings, then the control constants and the UAV.
+        let (mut params, mut ranges, mut samplers) = (Vec::new(), Vec::new(), Vec::new());
+        let cs_stages = stage_params(&[(ms, D3D12_SHADER_VISIBILITY_ALL)], aniso, &mut params, &mut ranges, &mut samplers)?;
+        let cs_ctrl = params.len() as u32;
+        params.extend(mesh_emu_params(D3D12_ROOT_PARAMETER_TYPE_UAV, D3D12_SHADER_VISIBILITY_ALL));
+        let library = super::places::library_use(host, &samplers);
+        let (cs_root, cs_blob) = root_signature(&host.device, &params, &samplers, true)
+            .map_err(|e| refused("compute root signature", e))
+            .ok()?;
+        drop(ranges);
+        let desc = D3D12_COMPUTE_PIPELINE_STATE_DESC {
+            // SAFETY: a borrowed pointer the description never releases.
+            pRootSignature: unsafe { std::mem::transmute_copy(&cs_root) },
+            CS: bytecode(&t.host.dxil),
+            ..Default::default()
+        };
+        let name = super::library::name("mesh emulated compute", &cs_blob, &[&t.host.dxil], "");
+        let cs_pso = super::library::pipeline(
+            library.name(&name).as_deref(),
+            // SAFETY: the description points at live data.
+            |library, name| unsafe { library.LoadComputePipeline(name, &desc) },
+            // SAFETY: as above.
+            || unsafe { host.device.CreateComputePipelineState(&desc) },
+        )
+        .map_err(|e| refused("compute pipeline", e))
+        .ok()?;
+        crate::host::name(&cs_pso, || format!("{shaders:?} emulated compute"));
+
+        // The graphics form: the pixel stage's bindings, then the buffer's SRV and the constants.
+        let (mut params, mut ranges, mut samplers) = (Vec::new(), Vec::new(), Vec::new());
+        let ps_stage: Vec<_> = ps.map(|ps| (ps, D3D12_SHADER_VISIBILITY_PIXEL)).into_iter().collect();
+        let bound = stage_params(&ps_stage, aniso, &mut params, &mut ranges, &mut samplers)?;
+        let vs_srv = params.len() as u32;
+        params.extend(mesh_emu_params(D3D12_ROOT_PARAMETER_TYPE_SRV, D3D12_SHADER_VISIBILITY_VERTEX));
+        let library = super::places::library_use(host, &samplers);
+        let (root, root_blob) = root_signature(&host.device, &params, &samplers, false)
+            .map_err(|e| refused("root signature", e))
+            .ok()?;
+        drop(ranges);
+        let ps_code = ps.and_then(|ps| ps.translated()).map_or(D3D12_SHADER_BYTECODE::default(), |t| bytecode(&t.host.dxil));
+        let desc = D3D12_GRAPHICS_PIPELINE_STATE_DESC {
+            // SAFETY: a borrowed pointer the description never releases.
+            pRootSignature: unsafe { std::mem::transmute_copy(&root) },
+            VS: bytecode(&emu.vs),
+            PS: ps_code,
+            BlendState: host_blend(&g.blend, &g.targets),
+            SampleMask: g.sample_mask,
+            RasterizerState: g.rasterizer,
+            DepthStencilState: g.depth,
+            PrimitiveTopologyType: D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE,
+            NumRenderTargets: g.targets.NumRenderTargets,
+            RTVFormats: g.targets.RTFormats,
+            DSVFormat: g.depth_format,
+            SampleDesc: g.samples,
+            ..Default::default()
+        };
+        let state = g.describe();
+        let name = super::library::name("mesh emulated graphics", &root_blob, &[&emu.vs, &code_bytes(&ps_code)], &state);
+        let library_name = library.name(&name);
+        let made = if depth_bounds_on(host, g) {
+            graphics_depth_bounds_pipeline(&host.device, &root, &desc, g.depth1(), library_name.as_deref())
+        } else {
+            super::library::pipeline(
+                library_name.as_deref(),
+                // SAFETY: the description points at live data.
+                |library, name| unsafe { library.LoadGraphicsPipeline(name, &desc) },
+                // SAFETY: as above.
+                || unsafe { host.device.CreateGraphicsPipelineState(&desc) },
+            )
+        };
+        let pso = made.map_err(|e| refused("graphics pipeline", e)).ok()?;
+        tracing::info!(?shaders, max_primitives = emu.max_primitives, group_bytes = emu.group_bytes, "host mesh pipeline, emulated");
+        crate::host::name(&pso, || format!("{shaders:?} emulated"));
+        let signatures = crate::indirect::mesh_emu::signatures(&host.device, (&cs_root, cs_ctrl), (&root, vs_srv + 1))
+            .map_err(|e| refused("pair of command signatures", e))
+            .ok();
+        let name = format!("{shaders:?}");
+        Some(HostPipeline {
+            compute: false,
+            mesh: true,
+            pso,
+            root,
+            stages: bound,
+            slots: 0,
+            inputs: Vec::new(),
+            rects: false,
+            state: String::new(),
+            amplify: None,
+            emulated: Some(Box::new(Emulated {
+                cs: HostPipeline {
+                    compute: true,
+                    mesh: false,
+                    pso: cs_pso,
+                    root: cs_root,
+                    stages: cs_stages,
+                    name: format!("{name} emulated compute"),
+                    slots: 0,
+                    inputs: Vec::new(),
+                    rects: false,
+                    state: String::new(),
+                    amplify: None,
+                    emulated: None,
+                },
+                cs_ctrl,
+                vs_srv,
+                max_primitives: emu.max_primitives,
+                group_bytes: emu.group_bytes,
+                signatures,
+            })),
+            name,
         })
     }
 }

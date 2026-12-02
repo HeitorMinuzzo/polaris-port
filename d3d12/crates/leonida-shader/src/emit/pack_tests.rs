@@ -158,6 +158,7 @@ fn translate(native: &NativeProgram, k: u32) -> Result<HostShader, ShaderError> 
     let lowered = lowered?;
     let shader = HostShader {
         ray_queries: Default::default(),
+        mesh_emulation: None,
         stage: HwStage::Cs,
         dxil: lowered.dxil,
         user_data: lowered.user_data,

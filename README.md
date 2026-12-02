@@ -104,7 +104,13 @@ programas.
     contra os bytes esperados (a ideia vem de LilBigJP/ztrx-ps5-save-import; os ajustes de qualidade, do
     ToLIManl/VIctory-Hydra);
   - `leonida-gpu`: `LEONIDA_SKIP_FILE`, listas de passadas deixadas de fora (`d3d12/scripts/skip`);
-  - `leonida-hle`: `LEONIDA_TITLE_HIGHEST`, a prioridade das threads mais altas do jogo.
+  - `leonida-hle`: `LEONIDA_TITLE_HIGHEST`, a prioridade das threads mais altas do jogo;
+  - `leonida-shader` e `leonida-gpu`: mesh shaders emulados para placas sem eles (Polaris, Vega, Pascal). O mesh
+    shader do jogo vira um compute que grava vértices e primitivas num buffer, e um vertex shader os desenha; as
+    chamadas indiretas passam por um pequeno shader que escreve os comandos de cada passada. Liga sozinho quando a
+    placa não tem mesh shaders (`LEONIDA_MESH_EMULATE=1` força, `=0` desliga; `LEONIDA_MESH_EMU_MB` e
+    `LEONIDA_MESH_EMU_PASSES` dão o tamanho do buffer e as passadas). Portado do código do SimLauncher de Simo
+    (@Nharzallah), como o victory-rx580 o traz, sobre o desenho original de EduBertozzi.
 - `d3d12/scripts/play-polaris.ps1`: o iniciador para PCs simples.
 
 Todas as opções estão em [d3d12/docs/switches.md](d3d12/docs/switches.md).
@@ -121,6 +127,8 @@ Este projeto é um fork e continua o trabalho de muita gente, sob a mesma licen�
 - [bymsec/victory-rx580](https://github.com/bymsec/victory-rx580): os patches de qualidade, as listas de passadas e a
   prioridade das threads para a RX 580; e, através dele, [ToLIManl/VIctory-Hydra](https://github.com/ToLIManl/VIctory-Hydra)
   e [LilBigJP/ztrx-ps5-save-import](https://github.com/LilBigJP/ztrx-ps5-save-import).
+- Simo (@Nharzallah), autor do SimLauncher, cujo código de mesh shaders emulados (como o victory-rx580 o traz) é a
+  base da etapa 3; e EduBertozzi, de quem vem o desenho original dessa emulação.
 - [Mesa](https://gitlab.freedesktop.org/mesa/mesa), [LLVM](https://llvm.org/),
   [SPIRV-Tools](https://github.com/KhronosGroup/SPIRV-Tools), [libHttpClient](https://github.com/microsoft/libHttpClient)
   e [rpf9-explorer](https://github.com/breadbbbb/rpf9-explorer), usados como referência ou como código de terceiros.

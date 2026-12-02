@@ -12,6 +12,14 @@ pub const SAMPLER_SPACE: u32 = 0;
 /// Where root CBVs and SRVs are bound: `b<root parameter index>` and
 /// `t<root parameter index>` in this space.
 pub const ROOT_CBV_SPACE: u32 = 1;
+/// polaris-port: where a mesh program run as compute on a host without mesh shaders finds its
+/// own bindings (`super::MeshEmulation`): the control constants at `b0`, the output buffer at
+/// `u0` (the compute form) or `t0` (the vertex shader that draws it).
+pub const MESH_EMU_SPACE: u32 = 2;
+/// The dwords of the emulated mesh control constants (`b0` in [`MESH_EMU_SPACE`]): the title's
+/// first group of the dispatch, the first output slot it writes, the slots the output buffer
+/// holds, and one unused.
+pub const MESH_EMU_CONSTANTS: u32 = 4;
 
 /// The payload a translated mesh shader declares (and never reads) with `LEONIDA_MESH_AMPLIFY`
 /// ([`mesh_payload`]): what an amplification stage of the host's in front of it passes
@@ -443,6 +451,8 @@ pub(crate) struct Shader {
     pub root_uavs: Vec<(u8, V)>,
     /// Root `RaytracingAccelerationStructure` SRVs ([`SLOT_TLAS_BASE`]), likewise.
     pub root_tlas: Vec<(u8, V)>,
+    /// polaris-port: the emulated mesh bindings in [`MESH_EMU_SPACE`] (`b0`, `u0`, `t0`).
+    mesh_emu: [Option<V>; 3],
     pub flags: u64,
     /// Heap handles made with a non-uniform index.
     pub nonuniform_handles: u32,
@@ -515,6 +525,7 @@ impl Shader {
             root_srvs: Vec::new(),
             root_uavs: Vec::new(),
             root_tlas: Vec::new(),
+            mesh_emu: [None; 3],
             flags: 0,
             nonuniform_handles: 0,
             threads: None,
@@ -808,6 +819,34 @@ impl Shader {
         h
     }
 
+    /// polaris-port: the handle of an emulated mesh binding in [`MESH_EMU_SPACE`], register 0:
+    /// `which` 0 the control constants (`b0`, [`MESH_EMU_CONSTANTS`] dwords), 1 the output
+    /// buffer written (`u0`), 2 the output buffer read (`t0`). Made once, in the entry block.
+    pub fn mesh_emu_handle(&mut self, which: usize) -> V {
+        if let Some(h) = self.mesh_emu[which] {
+            return h;
+        }
+        // Resource class: 2 CBV, 1 UAV, 0 SRV.
+        let class = [2, 1, 0][which];
+        let z = self.m.i32(0);
+        let bind = [z, z, self.m.i32(MESH_EMU_SPACE), self.m.i8(class)];
+        let bind = self.m.aggregate(self.t.bind, &bind);
+        let f = self.m.bool(false);
+        let block = self.entry;
+        let h = self.op(block, "createHandleFromBinding", Attr::ReadNone, self.t.handle, 217, &[bind, z, f]);
+        // (as `root_cbv_handle` and `root_uav_handle` annotate theirs; a raw SRV is kind 11)
+        let h = match which {
+            0 => self.annotate(block, h, 13, MESH_EMU_CONSTANTS * 4),
+            1 => self.annotate(block, h, 11 | 0x1000, 0),
+            _ => self.annotate(block, h, 11, 0),
+        };
+        if which > 0 {
+            self.flags |= flags::RAW_BUFFERS;
+        }
+        self.mesh_emu[which] = Some(h);
+        h
+    }
+
     /// The handle of immediate sampler `n` (a comparison sampler when its
     /// bit in `cmp_samplers` is set), emitted once in the entry block.
     pub fn sampler_handle(&mut self, _block: usize, n: u32) -> V {
@@ -987,6 +1026,7 @@ impl Shader {
             || !self.root_srvs.is_empty()
             || !self.root_tlas.is_empty()
             || !self.root_uavs.is_empty()
+            || self.mesh_emu.iter().any(Option::is_some)
         {
             let empty = self.m.md_str("");
             let mut cbvs = None;
@@ -1036,6 +1076,24 @@ impl Shader {
                     register: u32::from(slot),
                     dxil_kind: 13,
                 });
+            }
+            if self.mesh_emu[0].is_some() {
+                let arr = self.m.array(MESH_EMU_CONSTANTS, self.t.i32);
+                let ty = self.m.named_struct("MeshEmu", vec![arr]);
+                let p = self.m.ptr(ty);
+                let u = self.m.undef(p);
+                let ops = vec![
+                    Some(i32c(&mut self, cbv_list.len() as u32)),
+                    Some(self.m.md_value(u)),
+                    Some(empty),
+                    Some(i32c(&mut self, MESH_EMU_SPACE)),
+                    Some(i32c(&mut self, 0)),
+                    Some(i32c(&mut self, 1)),
+                    Some(i32c(&mut self, MESH_EMU_CONSTANTS * 4)),
+                    None,
+                ];
+                cbv_list.push(Some(self.m.md_node(ops)));
+                bindings.push(Binding { kind: 2, space: MESH_EMU_SPACE, register: 0, dxil_kind: 13 });
             }
             if !cbv_list.is_empty() {
                 cbvs = Some(self.m.md_node(cbv_list));
@@ -1101,11 +1159,29 @@ impl Shader {
                     });
                 }
             }
+            if self.mesh_emu[2].is_some() {
+                let ty = self.m.named_struct("struct.ByteAddressBuffer", vec![self.t.i32]);
+                let p = self.m.ptr(ty);
+                let u = self.m.undef(p);
+                let ops = vec![
+                    Some(i32c(&mut self, list.len() as u32)),
+                    Some(self.m.md_value(u)),
+                    Some(empty),
+                    Some(i32c(&mut self, MESH_EMU_SPACE)),
+                    Some(i32c(&mut self, 0)),
+                    Some(i32c(&mut self, 1)),
+                    Some(i32c(&mut self, 11)),
+                    Some(i32c(&mut self, 0)),
+                    None,
+                ];
+                list.push(Some(self.m.md_node(ops)));
+                bindings.push(Binding { kind: 4, space: MESH_EMU_SPACE, register: 0, dxil_kind: 11 });
+            }
             if !list.is_empty() {
                 srvs = Some(self.m.md_node(list));
             }
             let mut uavs = None;
-            if !self.root_uavs.is_empty() {
+            if !self.root_uavs.is_empty() || self.mesh_emu[1].is_some() {
                 let ty = self
                     .m
                     .named_struct("struct.RWByteAddressBuffer", vec![self.t.i32]);
@@ -1138,6 +1214,23 @@ impl Shader {
                         register: u32::from(slot),
                         dxil_kind: 11,
                     });
+                }
+                if self.mesh_emu[1].is_some() {
+                    let ops = vec![
+                        Some(i32c(&mut self, list.len() as u32)),
+                        Some(self.m.md_value(u)),
+                        Some(empty),
+                        Some(i32c(&mut self, MESH_EMU_SPACE)),
+                        Some(i32c(&mut self, 0)),
+                        Some(i32c(&mut self, 1)),
+                        Some(i32c(&mut self, 11)),
+                        Some(no),
+                        Some(no),
+                        Some(no),
+                        None,
+                    ];
+                    list.push(Some(self.m.md_node(ops)));
+                    bindings.push(Binding { kind: 7, space: MESH_EMU_SPACE, register: 0, dxil_kind: 11 });
                 }
                 uavs = Some(self.m.md_node(list));
             }

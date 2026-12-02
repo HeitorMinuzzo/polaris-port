@@ -84,6 +84,8 @@ pub(crate) struct Lowered {
     pub ray_queries: super::RayQueries,
     /// The wave size the shader requires of the host, if any.
     pub wave_size: Option<u32>,
+    /// polaris-port: a mesh program translated as compute ([`emulate_mesh`]).
+    pub mesh_emulation: Option<super::MeshEmulation>,
     /// Heap handles made with a non-uniform index.
     #[cfg(test)]
     pub nonuniform_handles: u32,
@@ -548,6 +550,8 @@ struct Lower<'a> {
     /// ([`super::mesh_counts`]), and the group-shared dword the first thread's request goes
     /// through; taken when they are set ([`Self::own_mesh_counts`]).
     mesh_counts: Option<(super::mesh_counts::Plan, u32)>,
+    /// polaris-port: a mesh program run as compute ([`emulate_mesh`]), once its prologue made it.
+    emu: Option<MeshEmu>,
     /// Mesh: the vertex and primitive counts the program asked for, once set: outputs past
     /// them are not written.
     counted: Option<(V, V)>,
@@ -1926,7 +1930,7 @@ fn own_bits_on() -> bool {
 /// What the translator was told of the host, for a cache's key: the widest
 /// wave, the view heap's limit, where the raw twins of its views start, and
 /// what it writes for the console's own hardware, then the narrowest wave.
-pub fn host_settings() -> [u32; 6] {
+pub fn host_settings() -> [u32; 7] {
     [
         host_max_wave(),
         super::shader::view_heap_limit(),
@@ -1934,7 +1938,176 @@ pub fn host_settings() -> [u32; 6] {
         host_rdna(),
         u32::from(host_inline_rt()),
         host_min_wave(),
+        u32::from(emulate_mesh()),
     ]
+}
+
+static EMULATE_MESH: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// polaris-port: tells the translator that the host has no mesh shaders (AMD Polaris and Vega,
+/// NVIDIA Pascal): a mesh program is then translated as a compute program that writes its
+/// vertices and primitives to a buffer, with a vertex shader that draws them
+/// ([`super::MeshEmulation`]). After Simo (@Nharzallah)'s SimLauncher source as
+/// bymsec/victory-rx580 carries it (`set_emulate_mesh`, GPL-3.0-or-later).
+pub fn set_emulate_mesh(on: bool) {
+    EMULATE_MESH.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// See [`set_emulate_mesh`].
+pub fn emulate_mesh() -> bool {
+    #[cfg(test)]
+    if let Some(on) = TEST_EMULATE_MESH.get() {
+        return on;
+    }
+    EMULATE_MESH.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+#[cfg(test)]
+thread_local! {
+    /// A test's choice for [`emulate_mesh`], for its thread only.
+    pub(super) static TEST_EMULATE_MESH: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+}
+
+/// polaris-port: an emulated mesh program's place in the output buffer ([`super::MeshEmulation`]).
+/// Each group has a slot of `group_bytes`: its primitives' indices (a dword each, bit 31 set for
+/// a culled one) from 0, then its vertices' outputs from `verts_at` (`vertex_dwords` each, four a
+/// signature row), then its primitives' outputs from `prims_at` (`prim_dwords` each).
+struct MeshEmu {
+    max_vertices: u32,
+    max_primitives: u32,
+    vertex_dwords: u32,
+    prim_dwords: u32,
+    verts_at: u32,
+    prims_at: u32,
+    group_bytes: u32,
+    /// The output buffer (`u0`).
+    out: V,
+    /// The title's group id: the host's plus the dispatch's first.
+    title_group: V,
+    /// The byte this group's slot starts at, and whether the slot is inside the buffer.
+    base: V,
+    in_bounds: V,
+}
+
+/// polaris-port: the vertex shader that draws an emulated mesh program's output ([`MeshEmu`]):
+/// instance n is group slot n plus the first slot (`b0` in [`super::MESH_EMU_SPACE`]), vertex v
+/// corner v % 3 of its primitive v / 3, read from the buffer at `t0` there. It writes the mesh
+/// program's own outputs, so the title's pixel shader, which links by semantic, stays as it is;
+/// the per-primitive outputs come after them, the same at the three corners. A culled primitive,
+/// or one of a slot past the buffer, gets a position of NaN, which the host discards. After
+/// Simo (@Nharzallah)'s `build_passthrough_vs` (bymsec/victory-rx580, GPL-3.0-or-later).
+fn mesh_emu_vs(emu: &MeshEmu, outputs: Vec<SigElement>, prims: Vec<SigElement>) -> super::MeshEmulation {
+    let mut s = Shader::new(false);
+    let system = |name: &str, kind: u8, row: u32| SigElement {
+        name: name.into(),
+        index: 0,
+        kind,
+        comp: 5,
+        interp: 0,
+        row: Some(row),
+        col: 0,
+        cols: 1,
+        usage: 1,
+        half: false,
+    };
+    s.inputs = vec![system("SV_VertexID", 1, 0), system("SV_InstanceID", 2, 1)];
+    let rows = outputs.iter().filter_map(|e| e.row).map(|r| r + 1).max().unwrap_or(0);
+    // (output id, the element's row and column in the buffer, columns, kind, component type,
+    // per primitive)
+    let mut reads = Vec::new();
+    let mut sorted: Vec<(bool, SigElement)> = outputs
+        .into_iter()
+        .map(|e| (false, e))
+        .chain(prims.into_iter().map(|e| (true, e)))
+        .filter(|(_, e)| e.row.is_some())
+        .collect();
+    sorted.sort_by_key(|(prim, e)| (*prim, e.row, e.col));
+    for (prim, mut el) in sorted {
+        let row = el.row.expect("kept");
+        reads.push((s.outputs.len(), row, el.col, el.cols, el.kind, el.comp, prim));
+        el.usage = (1 << el.cols) - 1;
+        if prim {
+            el.row = Some(rows + row);
+            el.interp = 1;
+        }
+        s.outputs.push(el);
+    }
+    let (cb, srv) = (s.mesh_emu_handle(0), s.mesh_emu_handle(2));
+    let b = s.entry;
+    let (iu, z, c0) = (s.m.undef(s.t.i32), s.m.i32(0), s.m.i8(0));
+    let one = s.m.i32(1);
+    let vertex = s.op(b, "loadInput.i32", Attr::ReadNone, s.t.i32, 4, &[z, z, c0, iu]);
+    let instance = s.op(b, "loadInput.i32", Attr::ReadNone, s.t.i32, 4, &[one, z, c0, iu]);
+    let ctrl = s.op(b, "cbufferLoadLegacy.i32", Attr::ReadOnly, s.t.cbuf_ret, 59, &[cb, z]);
+    let (first_slot, capacity) = (s.m.extract(b, ctrl, 1), s.m.extract(b, ctrl, 2));
+    let slot = s.m.bin(b, Bin::Add, instance, first_slot);
+    let inside = s.m.cmp(b, pred::IULT, slot, capacity);
+    let bytes = s.m.i32(emu.group_bytes);
+    let base = s.m.bin(b, Bin::Mul, slot, bytes);
+    // (a slot past the buffer reads slot 0, and is culled)
+    let base = s.m.select(b, inside, base, z);
+    let k3 = s.m.i32(3);
+    let prim = s.m.bin(b, Bin::UDiv, vertex, k3);
+    let corner = s.m.bin(b, Bin::URem, vertex, k3);
+    let (mask, align) = (s.m.i8(1), s.m.i32(4));
+    let load = |s: &mut Shader, at: V| {
+        let r = s.op(b, "rawBufferLoad.f32", Attr::ReadOnly, s.t.res_ret, 139, &[srv, at, iu, mask, align]);
+        s.m.extract(b, r, 0)
+    };
+    let k2 = s.m.i32(2);
+    let prim_byte = s.m.bin(b, Bin::Shl, prim, k2);
+    let at = s.m.bin(b, Bin::Add, base, prim_byte);
+    let packed = load(&mut s, at);
+    let packed = s.m.cast(b, Cast::Bitcast, packed, s.t.i32);
+    let culled = s.m.cmp(b, pred::SLT, packed, z);
+    let t = s.m.bool(true);
+    let outside = s.m.bin(b, Bin::Xor, inside, t);
+    let culled = s.m.bin(b, Bin::Or, culled, outside);
+    let k10 = s.m.i32(10);
+    let shift = s.m.bin(b, Bin::Mul, corner, k10);
+    let index = s.m.bin(b, Bin::LShr, packed, shift);
+    let nine = s.m.i32(0x1FF);
+    let index = s.m.bin(b, Bin::And, index, nine);
+    // (the compute form culls a primitive with a corner past its vertices; held inside anyway)
+    let last = s.m.i32(emu.max_vertices.saturating_sub(1));
+    let over = s.m.cmp(b, pred::IUGT, index, last);
+    let index = s.m.select(b, over, last, index);
+    let element = |s: &mut Shader, region: u32, dwords: u32, n: V| {
+        let size = s.m.i32(dwords * 4);
+        let off = s.m.bin(b, Bin::Mul, n, size);
+        let region = s.m.i32(region);
+        let off = s.m.bin(b, Bin::Add, off, region);
+        s.m.bin(b, Bin::Add, base, off)
+    };
+    let vertex_at = element(&mut s, emu.verts_at, emu.vertex_dwords, index);
+    let prim_at = element(&mut s, emu.prims_at, emu.prim_dwords, prim);
+    let nan = s.m.i32(0x7FC0_0000);
+    for (id, row, col, cols, kind, comp, primitive) in reads {
+        let from = if primitive { prim_at } else { vertex_at };
+        for c in 0..cols {
+            let byte = s.m.i32((row * 4 + u32::from(col + c)) * 4);
+            let at = s.m.bin(b, Bin::Add, from, byte);
+            let f = load(&mut s, at);
+            let (suffix, value) = if kind == 3 {
+                // SV_Position
+                let bits = s.m.cast(b, Cast::Bitcast, f, s.t.i32);
+                let bits = s.m.select(b, culled, nan, bits);
+                (".f32", s.m.cast(b, Cast::Bitcast, bits, s.t.f32))
+            } else if comp == 9 {
+                (".f32", f)
+            } else {
+                (".i32", s.m.cast(b, Cast::Bitcast, f, s.t.i32))
+            };
+            let args = [s.m.i32(id as u32), z, s.m.i8(c), value];
+            s.op(b, &format!("storeOutput{suffix}"), Attr::NoUnwind, s.t.void, 5, &args);
+        }
+    }
+    s.m.terminate(b, Term::Ret);
+    super::MeshEmulation {
+        vs: s.finish(),
+        max_primitives: emu.max_primitives,
+        group_bytes: emu.group_bytes,
+    }
 }
 
 static HOST_INLINE_RT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -2913,7 +3086,8 @@ impl<'a> Lower<'a> {
             s.threads = Some([ms.threads, 1, 1]);
             s.lds_dwords = ms.lds_bytes.div_ceil(4);
             s.program_lds_dwords = Some(s.lds_dwords);
-            if super::mesh_counts::on() {
+            // (run as compute, every slot up to the maxima is written: the counts are not asked)
+            if super::mesh_counts::on() && !emulate_mesh() {
                 let found = all_lane_blocks(x.st)
                     .ok_or("an indirect exit")
                     .and_then(|all| super::mesh_counts::plan(p, &all, &in_cycle(p)))
@@ -3078,6 +3252,7 @@ impl<'a> Lower<'a> {
             flat: None,
             no_barrier,
             mesh_counts,
+            emu: None,
             counted: None,
             fence_only,
             half_outputs: half_outputs(&x.native.io, &x.outputs),
@@ -3944,6 +4119,9 @@ impl<'a> Lower<'a> {
         self.cur = self.s.entry;
         self.hoist_lds_inits();
         self.find_sections();
+        if self.s.mesh.is_some() && emulate_mesh() {
+            self.mesh_emu_begin();
+        }
         self.inputs()?;
         if self.twin.is_some() {
             self.swap_lanes();
@@ -4054,7 +4232,18 @@ impl<'a> Lower<'a> {
         let half_views = std::mem::take(&mut self.half_views).into_iter().collect();
         let cmp_samplers = self.s.cmp_samplers;
         let wave_size = self.s.wave_size;
+        let mesh_emulation = match self.emu.take() {
+            Some(emu) => {
+                // A compute program from here on: its outputs go to the vertex shader.
+                let outputs = std::mem::take(&mut self.s.outputs);
+                let prims = std::mem::take(&mut self.s.prims);
+                self.s.mesh = None;
+                Some(mesh_emu_vs(&emu, outputs, prims))
+            }
+            None => None,
+        };
         Ok(Lowered {
+            mesh_emulation,
             wave_size,
             cmp_samplers,
             root_cbvs,
@@ -4204,8 +4393,15 @@ impl<'a> Lower<'a> {
             Input::GroupId(c) => return self.compute_id("groupId.i32", 94, c),
             Input::GroupInfo => return Val::Missing("the thread-group info SGPR"),
             Input::MeshGroup => {
-                let Val::I32(g) = self.compute_id("groupId.i32", 94, 0) else {
-                    unreachable!()
+                let g = match &self.emu {
+                    // (run as compute, a dispatch may start past the title's first group)
+                    Some(emu) => emu.title_group,
+                    None => {
+                        let Val::I32(g) = self.compute_id("groupId.i32", 94, 0) else {
+                            unreachable!()
+                        };
+                        g
+                    }
                 };
                 let n = self.s.m.i32(self.x.mesh_stride);
                 return Val::I32(self.s.m.bin(self.s.entry, Bin::Mul, g, n));
@@ -6964,6 +7160,10 @@ impl<'a> Lower<'a> {
         if threads > 128 || mesh.max_vertices > 256 || mesh.max_primitives > 256 {
             return Err("a mesh shader beyond the host's limits");
         }
+        if self.emu.is_some() {
+            self.mesh_emu_prologue(threads);
+            return Ok(());
+        }
         // D3D12 caps the outputs of the declared maxima at 32 KiB. Lane n
         // writes only vertex n and primitive n, so maxima past the lanes are
         // never reached: they come down to the lane count when the outputs
@@ -7026,6 +7226,116 @@ impl<'a> Lower<'a> {
             self.end_guarded(at, &[]);
         }
         Ok(())
+    }
+
+    /// polaris-port: a mesh program run as compute ([`emulate_mesh`]): its place in the output
+    /// buffer ([`MeshEmu`]), from the control constants (`b0` in [`super::MESH_EMU_SPACE`]: the
+    /// title's first group of the dispatch, the first slot, the slots the buffer holds). Made
+    /// in the entry block, before the inputs read the group id. Lane n writes vertex n and
+    /// primitive n alone, so a group's slot holds no more of either than its lanes.
+    fn mesh_emu_begin(&mut self) {
+        let mesh = self.s.mesh.expect("a mesh program");
+        let threads = self.s.threads.expect("a mesh program")[0];
+        let (max_vertices, max_primitives) = (mesh.max_vertices.min(threads), mesh.max_primitives.min(threads));
+        let rows = |els: &[SigElement]| els.iter().filter_map(|e| e.row).map(|r| r + 1).max().unwrap_or(0);
+        let (vertex_dwords, prim_dwords) = (rows(&self.s.outputs) * 4, rows(&self.s.prims) * 4);
+        let verts_at = 4 * max_primitives;
+        let prims_at = verts_at + 4 * max_vertices * vertex_dwords;
+        let group_bytes = prims_at + 4 * max_primitives * prim_dwords;
+        let (cb, out) = (self.s.mesh_emu_handle(0), self.s.mesh_emu_handle(1));
+        let e = self.s.entry;
+        let z = self.s.m.i32(0);
+        let ctrl = self.s.op(e, "cbufferLoadLegacy.i32", Attr::ReadOnly, self.s.t.cbuf_ret, 59, &[cb, z]);
+        let [first_group, first_slot, capacity] = [0, 1, 2].map(|k| self.s.m.extract(e, ctrl, k));
+        let Val::I32(gid) = self.compute_id("groupId.i32", 94, 0) else {
+            unreachable!()
+        };
+        let title_group = self.s.m.bin(e, Bin::Add, gid, first_group);
+        let slot = self.s.m.bin(e, Bin::Add, gid, first_slot);
+        let in_bounds = self.s.m.cmp(e, pred::IULT, slot, capacity);
+        let bytes = self.s.m.i32(group_bytes);
+        let base = self.s.m.bin(e, Bin::Mul, slot, bytes);
+        self.emu = Some(MeshEmu {
+            max_vertices,
+            max_primitives,
+            vertex_dwords,
+            prim_dwords,
+            verts_at,
+            prims_at,
+            group_bytes,
+            out,
+            title_group,
+            base,
+            in_bounds,
+        });
+    }
+
+    /// polaris-port: every primitive slot of the group starts culled (bit 31), as
+    /// [`Self::mesh_prologue`] culls every primitive of a mesh shader: lane n culls primitives
+    /// n, n + lanes, ... (the lane that exports one later writes over it, after this).
+    fn mesh_emu_prologue(&mut self, threads: u32) {
+        let (max_p, in_bounds) = {
+            let emu = self.emu.as_ref().expect("emulated");
+            (emu.max_primitives, emu.in_bounds)
+        };
+        let flat = self.mesh_thread();
+        let cull = self.s.m.i32(0x8000_0000);
+        for pass in 0..max_p.div_ceil(threads.max(1)) {
+            let index = if pass == 0 {
+                flat
+            } else {
+                let past = self.s.m.i32(pass * threads);
+                self.s.m.bin(self.cur, Bin::Add, flat, past)
+            };
+            let guard = if (pass + 1) * threads > max_p {
+                let p = self.s.m.i32(max_p);
+                let below = self.s.m.cmp(self.cur, pred::IULT, index, p);
+                self.s.m.bin(self.cur, Bin::And, below, in_bounds)
+            } else {
+                in_bounds
+            };
+            let at = self.begin_guarded(Some(guard));
+            self.mesh_emu_store(0, index, 0, cull);
+            self.end_guarded(at, &[]);
+        }
+    }
+
+    /// polaris-port: stores dword `x` into this group's slot of the output buffer: the
+    /// `word`th dword of element `index` of the region at byte `region` ([`MeshEmu`]), whose
+    /// elements are `dwords` long (0: the primitives' indices, one dword each).
+    fn mesh_emu_store_at(&mut self, region: u32, dwords: u32, index: V, word: u32, x: V) {
+        let (out, base) = {
+            let emu = self.emu.as_ref().expect("emulated");
+            (emu.out, emu.base)
+        };
+        let c = self.cur;
+        let element = if dwords > 1 {
+            let k = self.s.m.i32(dwords);
+            self.s.m.bin(c, Bin::Mul, index, k)
+        } else {
+            index
+        };
+        let w = self.s.m.i32(word);
+        let dword = self.s.m.bin(c, Bin::Add, element, w);
+        let k2 = self.s.m.i32(2);
+        let byte = self.s.m.bin(c, Bin::Shl, dword, k2);
+        let region = self.s.m.i32(region);
+        let byte = self.s.m.bin(c, Bin::Add, byte, region);
+        let addr = self.s.m.bin(c, Bin::Add, base, byte);
+        let (iu, mask, align, void) = (self.s.m.undef(self.s.t.i32), self.s.m.i8(1), self.s.m.i32(4), self.s.t.void);
+        self.s.op(c, "rawBufferStore.i32", Attr::NoUnwind, void, 140, &[out, addr, iu, x, iu, iu, iu, mask, align]);
+    }
+
+    /// [`Self::mesh_emu_store_at`] in region `which`: 0 the primitives' indices, 1 the
+    /// vertices' outputs, 2 the primitives' outputs.
+    fn mesh_emu_store(&mut self, which: u8, index: V, word: u32, x: V) {
+        let emu = self.emu.as_ref().expect("emulated");
+        let (region, dwords) = match which {
+            0 => (0, 1),
+            1 => (emu.verts_at, emu.vertex_dwords),
+            _ => (emu.prims_at, emu.prim_dwords),
+        };
+        self.mesh_emu_store_at(region, dwords, index, word, x);
     }
 
     /// Mesh (`LEONIDA_MESH_COUNTS=1`): the program's own counts, where its plan puts them
@@ -15367,7 +15677,14 @@ impl<'a> Lower<'a> {
             } else {
                 guard
             };
-            let mesh_guard = self.below_count(mesh_guard, primitive);
+            let mut mesh_guard = self.below_count(mesh_guard, primitive);
+            if let Some(emu) = &self.emu {
+                let inside = emu.in_bounds;
+                mesh_guard = Some(match mesh_guard {
+                    Some(g) => self.s.m.bin(self.cur, Bin::And, g, inside),
+                    None => inside,
+                });
+            }
             self.begin_guarded(mesh_guard)
         } else {
             None
@@ -15394,8 +15711,20 @@ impl<'a> Lower<'a> {
                     .op(c, "legacyF16ToF32", Attr::ReadNone, f32t, 131, &[x]);
                 x = self.as_int(f);
             }
+            let emulating = self.emu.is_some();
             let el = &mut elements(self, primitive)[id];
             el.usage |= 1 << col;
+            if emulating {
+                let place = el.row.map(|row| row * 4 + u32::from(el.col + col));
+                // polaris-port: run as compute, the lane's vertex or primitive in the output
+                // buffer, a dword a channel at its signature row and column.
+                let Some(word) = place else {
+                    continue;
+                };
+                let flat = self.mesh_thread();
+                self.mesh_emu_store(if primitive { 2 } else { 1 }, flat, word, x);
+                continue;
+            }
             let (suffix, x) = match el.comp {
                 9 if half.is_some() => {
                     let f = self.as_float(x);
@@ -15464,7 +15793,14 @@ impl<'a> Lower<'a> {
         } else {
             guard
         };
-        let guard = self.below_count(guard, true);
+        let mut guard = self.below_count(guard, true);
+        if let Some(emu) = &self.emu {
+            let inside = emu.in_bounds;
+            guard = Some(match guard {
+                Some(g) => self.s.m.bin(self.cur, Bin::And, g, inside),
+                None => inside,
+            });
+        }
         let at = self.begin_guarded(guard);
         let c = self.cur;
         let z = self.s.m.i32(0);
@@ -15487,6 +15823,15 @@ impl<'a> Lower<'a> {
                 culled = self.s.m.bin(c, Bin::Or, culled, past);
             }
             *slot = i;
+        }
+        if self.emu.is_some() {
+            // polaris-port: run as compute, the corners as exported (the vertex shader takes
+            // nine bits of each), bit 31 alone for a culled primitive.
+            let cull = self.s.m.i32(0x8000_0000);
+            let packed = self.s.m.select(c, culled, cull, x);
+            self.mesh_emu_store(0, flat, 0, packed);
+            self.end_guarded(at, &[]);
+            return Ok(());
         }
         let mut args = vec![flat];
         for i in indices {

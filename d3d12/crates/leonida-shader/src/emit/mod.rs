@@ -132,7 +132,7 @@ use crate::{ShaderError, io, ir, resource, structure};
 
 pub use bitcode::census;
 pub use sampler::StaticSampler;
-pub use lower::{PixelMask, host_settings, set_host_inline_rt, set_host_max_wave, set_host_min_wave, set_host_nvidia, set_host_rdna, take_pack_why, with_pixel_mask};
+pub use lower::{PixelMask, emulate_mesh, host_settings, set_emulate_mesh, set_host_inline_rt, set_host_max_wave, set_host_min_wave, set_host_nvidia, set_host_rdna, take_pack_why, with_pixel_mask};
 
 /// The row of its output signature a translated vertex or mesh program (`dxil`, as [`translate`]
 /// makes it) writes `SV_Position` in: where a pixel program translated for the console's sample
@@ -144,7 +144,7 @@ pub fn position_row(dxil: &[u8]) -> Option<u32> {
 }
 pub use rect::rect_list_gs;
 pub use shader::{
-    MEMORY_FAULTS, MEMORY_PAGES, MEMORY_READ_ONLY, MESH_PAYLOAD_BYTES, mesh_payload, ROOT_CBV_SPACE, SAMPLER_SPACE, SLOT_FAULTS, SLOT_MEMORY, SLOT_STRIDES, SLOT_TLAS_BASE, SLOT_TLAS_MAX,
+    MEMORY_FAULTS, MEMORY_PAGES, MEMORY_READ_ONLY, MESH_EMU_CONSTANTS, MESH_EMU_SPACE, MESH_PAYLOAD_BYTES, mesh_payload, ROOT_CBV_SPACE, SAMPLER_SPACE, SLOT_FAULTS, SLOT_MEMORY, SLOT_STRIDES, SLOT_TLAS_BASE, SLOT_TLAS_MAX,
     SLOT_STRIDE_CONSTANT, SLOT_STRIDES_COUNT, SLOT_TABLE_STRIDES, USER_DATA_SPACE, VIEW_BIAS_MASK, VIEW_BIAS_SHIFT, VIEW_INTEGER, VIEW_SIGNED, VIEW_STRIDE_BITS, USER_DISPATCH_THREADS_X, USER_MEMORY_BASE, USER_PACK_GROUPS, USER_PACK_X, USER_PACK_Y, PACK_FOLD, pack_grid, pack_group, USER_PIXEL_MASK, USER_ROOT_ADDRESS, USER_VIEW_ADDRESS, USER_VIEW_BIAS,
     constant_marks, quad_pixels, quad_place, constants_raw, raw_views, set_raw_views, set_view_heap_limit, view_heap_limit,
 };
@@ -749,6 +749,22 @@ pub struct HostShader {
     /// With [`hw_rt`]: its ray queries (empty otherwise, and for programs
     /// without any).
     pub ray_queries: RayQueries,
+    /// polaris-port: for a mesh program translated while [`emulate_mesh`] is on, `dxil` is a
+    /// compute program that writes the mesh program's output to a buffer, and this is how to
+    /// draw it (`None` for every other program).
+    pub mesh_emulation: Option<MeshEmulation>,
+}
+
+/// polaris-port: an emulated mesh program (see [`HostShader::mesh_emulation`]). The host runs
+/// the compute form once per group with `b0` in [`MESH_EMU_SPACE`] holding (the title's first
+/// group, the first slot, the slots the buffer holds) and the buffer as `u0` there; then draws
+/// `3 * max_primitives` vertices of one instance per group with `vs` (the buffer as `t0`, the same
+/// constants). Each group takes `group_bytes` of the buffer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MeshEmulation {
+    pub vs: Vec<u8>,
+    pub max_primitives: u32,
+    pub group_bytes: u32,
 }
 
 impl HostShader {
@@ -1728,6 +1744,7 @@ fn emit_program_plain(
         root_indexed_views: res.root_indexed_views.clone(),
         half_views: l.half_views,
         ray_queries: RayQueries { tlas_srvs: l.tlas_srvs, ..l.ray_queries },
+        mesh_emulation: l.mesh_emulation,
     };
     Ok((shader, wave_size))
 }
@@ -2637,6 +2654,7 @@ mod tests {
         };
         let ps = super::HostShader {
             ray_queries: Default::default(),
+            mesh_emulation: None,
             stage: crate::HwStage::Ps,
             dxil: constant_color(),
             user_data: Vec::new(),
@@ -2651,6 +2669,7 @@ mod tests {
         let file = |var: &str, stage| {
             std::env::var(var).ok().map(|p| super::HostShader {
                 ray_queries: Default::default(),
+                mesh_emulation: None,
                 stage,
                 dxil: std::fs::read(p).unwrap(),
                 user_data: Vec::new(),
@@ -3146,6 +3165,130 @@ mod tests {
         }
     }
 
+    /// polaris-port: [`triangle_mesh`] translated for a host without mesh shaders
+    /// ([`set_emulate_mesh`]): a compute program and the vertex shader that draws what it wrote.
+    fn emulated_triangle_mesh(prim: u32) -> HostShader {
+        lower::TEST_EMULATE_MESH.set(Some(true));
+        let ms = triangle_mesh(prim);
+        lower::TEST_EMULATE_MESH.set(None);
+        ms.unwrap_or_else(|e| panic!("{prim:#x}: {e}"))
+    }
+
+    /// polaris-port: the emulated form of a mesh program, the compute program and its vertex
+    /// shader, translates for flagged, unflagged and culled primitives; dxil.dll, where there
+    /// is one, takes both modules. A group of 32 lanes keeps 32 vertices of one row and 32
+    /// primitives.
+    #[test]
+    fn emulated_mesh_programs_validate() {
+        #[cfg(windows)]
+        let mut validator = super::validator::Validator::load(
+            super::validator::Validator::default_path().as_deref(),
+        )
+        .ok();
+        for prim in [TRIANGLE, TRIANGLE | EDGE_FLAGS, TRIANGLE | EDGE_FLAGS | CULL] {
+            let ms = emulated_triangle_mesh(prim);
+            let emu = ms.mesh_emulation.clone().expect("an emulated mesh program");
+            assert_eq!(ms.stage, HwStage::Ms);
+            assert_eq!(emu.max_primitives, 32);
+            // 32 index dwords, then 32 vertices of one row (16 bytes each)
+            assert_eq!(emu.group_bytes, 32 * 4 + 32 * 16);
+            #[cfg(windows)]
+            if let Some(v) = validator.as_mut() {
+                v.validate(&mut ms.dxil.clone())
+                    .unwrap_or_else(|e| panic!("{prim:#x}: compute form: {e}"));
+                v.validate(&mut emu.vs.clone())
+                    .unwrap_or_else(|e| panic!("{prim:#x}: vertex shader: {e}"));
+            }
+        }
+        // (and without the switch, the mesh program as before)
+        assert!(triangle_mesh(TRIANGLE).unwrap().mesh_emulation.is_none());
+    }
+
+    /// polaris-port: the emulated triangle mesh program draws on the host GPU and on WARP,
+    /// whether or not they have mesh shaders, as the mesh program does where they do: edge
+    /// flags change nothing, the culling bit lights nothing. Three groups run two slots at a
+    /// time, so the second chunk's groups are numbered on from the first.
+    #[test]
+    #[cfg(windows)]
+    fn emulated_mesh_triangles_draw_as_mesh_ones() {
+        use super::host::{Draw, EmuDraw, Host, Root};
+        let _one = super::valu_tests::ONE_AT_A_TIME
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let ps = HostShader {
+            ray_queries: Default::default(),
+            mesh_emulation: None,
+            stage: crate::HwStage::Ps,
+            dxil: constant_color(),
+            user_data: Vec::new(),
+            samplers: Vec::new(),
+            static_samplers: Vec::new(),
+            root_cbvs: Vec::new(),
+            root_srvs: Vec::new(),
+            root_uavs: Vec::new(),
+            root_indexed_views: Vec::new(),
+            half_views: Vec::new(),
+        };
+        let mut ran = 0;
+        for (label, warp) in [("hardware", false), ("warp", true)] {
+            let Ok(host) = Host::new(warp) else {
+                eprintln!("no SM 6.6 {label} device; skipped");
+                continue;
+            };
+            for (prim, culled) in [
+                (TRIANGLE, false),
+                (TRIANGLE | EDGE_FLAGS, false),
+                (TRIANGLE | EDGE_FLAGS | CULL, true),
+            ] {
+                let ms = emulated_triangle_mesh(prim);
+                let p = host
+                    .emulated_mesh_pipelines(&ms, &ps)
+                    .unwrap_or_else(|e| panic!("{label}: pipelines: {e}"));
+                let texels = host
+                    .draw_with(
+                        &p.root,
+                        &p.pso,
+                        &Draw {
+                            roots: vec![],
+                            textures: &[],
+                            samplers: &[],
+                            vertices: &[],
+                            stride: 0,
+                            size: (16, 16),
+                            mesh_groups: 0,
+                        },
+                        Some(&EmuDraw {
+                            cs_root: &p.cs_root,
+                            cs: &p.cs,
+                            cs_roots: vec![(0, Root::Constants(vec![0]))],
+                            cs_ctrl: p.cs_ctrl,
+                            cs_uav: p.cs_uav,
+                            vs_srv: p.vs_srv,
+                            vs_ctrl: p.vs_ctrl,
+                            mesh: ms.mesh_emulation.as_ref().unwrap(),
+                            groups: 3,
+                            chunk: 2,
+                        }),
+                    )
+                    .unwrap_or_else(|e| panic!("{label}: draw: {e}"));
+                let lit = texels.iter().filter(|t| t[3] != 0.0).count();
+                if culled {
+                    assert_eq!(lit, 0, "{label}, {prim:#x}: a culled triangle lit texels");
+                    continue;
+                }
+                assert!(
+                    texels.iter().all(|t| *t == [1.0, 0.5, 0.25, 1.0]),
+                    "{label}, {prim:#x}: {lit} of 256 texels lit"
+                );
+            }
+            eprintln!("{label}: emulated mesh triangles drew");
+            ran += 1;
+        }
+        if ran == 0 {
+            eprintln!("no SM 6.6 device; skipped");
+        }
+    }
+
     /// A pixel shader interpolating at sample positions (PERSP_SAMPLE
     /// barycentrics, `SPI_PS_INPUT_ADDR` bit 0) runs at sample frequency:
     /// DXC's PSV0 says so in PSInfo.SampleFrequency (runtime info byte 1)
@@ -3384,6 +3527,7 @@ mod tests {
         };
         let cs = super::HostShader {
             ray_queries: Default::default(),
+            mesh_emulation: None,
             stage: super::HwStage::Cs,
             dxil,
             user_data: l.user_data,
@@ -3521,6 +3665,7 @@ mod tests {
             };
             let cs = super::HostShader {
                 ray_queries: Default::default(),
+                mesh_emulation: None,
                 stage: super::HwStage::Cs,
                 dxil,
                 user_data: l.user_data,
@@ -3672,6 +3817,7 @@ mod tests {
         if let Ok(host) = super::host::Host::new(false) {
             let cs = super::HostShader {
                 ray_queries: Default::default(),
+                mesh_emulation: None,
                 stage: super::HwStage::Cs,
                 dxil,
                 user_data: l.user_data,
@@ -4111,6 +4257,7 @@ mod barycentric_tests {
         s.m.terminate(s.entry, Term::Ret);
         let vs = HostShader {
             ray_queries: Default::default(),
+            mesh_emulation: None,
             stage: HwStage::Vs,
             dxil: s.finish(),
             user_data: Vec::new(),
@@ -4452,6 +4599,7 @@ mod barycentric_tests {
             s.m.terminate(s.entry, Term::Ret);
             let vs = HostShader {
                 ray_queries: Default::default(),
+                mesh_emulation: None,
                 stage: HwStage::Vs,
                 dxil: s.finish(),
                 user_data: Vec::new(),

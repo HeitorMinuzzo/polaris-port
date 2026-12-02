@@ -1542,6 +1542,17 @@ fn create() -> windows::core::Result<Host> {
             // after KyleS98/VIctory-Neo e23accf from readmet3xt-lab/foxhound 9b11fac5).
             leonida_shader::emit::set_host_nvidia(crate::pipeline::places::nvidia(&device));
         }
+        // polaris-port: without mesh shaders (AMD Polaris and Vega, NVIDIA Pascal) the title's
+        // mesh programs are translated as compute programs whose output a vertex shader draws
+        // (`crate::pipeline::host::Emulated`). `LEONIDA_MESH_EMULATE=1` emulates them on any
+        // host, `=0` never.
+        let emulate = match std::env::var("LEONIDA_MESH_EMULATE").as_deref() {
+            Ok("1") => true,
+            Ok("0") => false,
+            _ => !mesh_support(&device),
+        };
+        tracing::info!(emulate, "mesh programs emulated by compute and vertex shaders");
+        leonida_shader::emit::set_emulate_mesh(emulate);
         let messages = debug
             .then(|| device.cast::<ID3D12InfoQueue>().ok())
             .flatten();
@@ -6245,40 +6256,101 @@ fn hand_back(back: &[Declared]) {
     }
 }
 
+/// Whether `device` runs mesh shaders at shader model 6.6 (translated mesh shaders need both).
+fn mesh_support(device: &ID3D12Device) -> bool {
+    let mut options = D3D12_FEATURE_DATA_D3D12_OPTIONS7::default();
+    let mut model = D3D12_FEATURE_DATA_SHADER_MODEL {
+        HighestShaderModel: D3D_SHADER_MODEL_6_6,
+    };
+    // SAFETY: each query writes its own structure of the given size.
+    let ok = unsafe {
+        device
+            .CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS7, (&raw mut options).cast(), size_of_val(&options) as u32)
+            .is_ok()
+            && device
+                .CheckFeatureSupport(D3D12_FEATURE_SHADER_MODEL, (&raw mut model).cast(), size_of_val(&model) as u32)
+                .is_ok()
+    };
+    ok && options.MeshShaderTier != D3D12_MESH_SHADER_TIER_NOT_SUPPORTED
+        && model.HighestShaderModel.0 >= D3D_SHADER_MODEL_6_6.0
+}
+
 impl Host {
     /// Whether the host runs mesh shaders at shader model 6.6 (translated
     /// mesh shaders need both); logged once.
     pub(crate) fn mesh_shaders(&self) -> bool {
         static MESH: OnceLock<bool> = OnceLock::new();
         *MESH.get_or_init(|| {
-            let mut options = D3D12_FEATURE_DATA_D3D12_OPTIONS7::default();
-            let mut model = D3D12_FEATURE_DATA_SHADER_MODEL {
-                HighestShaderModel: D3D_SHADER_MODEL_6_6,
-            };
-            // SAFETY: each query writes its own structure of the given size.
-            let ok = unsafe {
-                self.device
-                    .CheckFeatureSupport(
-                        D3D12_FEATURE_D3D12_OPTIONS7,
-                        (&raw mut options).cast(),
-                        size_of_val(&options) as u32,
-                    )
-                    .is_ok()
-                    && self
-                        .device
-                        .CheckFeatureSupport(
-                            D3D12_FEATURE_SHADER_MODEL,
-                            (&raw mut model).cast(),
-                            size_of_val(&model) as u32,
-                        )
-                        .is_ok()
-            };
-            let mesh = ok
-                && options.MeshShaderTier != D3D12_MESH_SHADER_TIER_NOT_SUPPORTED
-                && model.HighestShaderModel.0 >= D3D_SHADER_MODEL_6_6.0;
+            let mesh = mesh_support(&self.device);
             tracing::info!(mesh, "host mesh shader support");
             mesh
         })
+    }
+
+    /// polaris-port: the buffer emulated mesh programs write their output to
+    /// (`crate::pipeline::host::Emulated`), made on first use and kept in the unordered access
+    /// state between uses: `LEONIDA_MESH_EMU_MB` megabytes (64 without it; 1 to 1024). With
+    /// its GPU address and size; `None` if it could not be made.
+    pub(crate) fn mesh_emu_buffer(&self) -> Option<&(ID3D12Resource, u64, u64)> {
+        static BUFFER: OnceLock<Option<(ID3D12Resource, u64, u64)>> = OnceLock::new();
+        BUFFER
+            .get_or_init(|| {
+                let mb = std::env::var("LEONIDA_MESH_EMU_MB")
+                    .ok()
+                    .and_then(|v| v.parse::<u64>().ok())
+                    .map_or(64, |mb| mb.clamp(1, 1024));
+                self.emu_buffer(mb << 20, "emulated mesh output")
+            })
+            .as_ref()
+    }
+
+    /// polaris-port: the commands buffer of indirect executions of emulated mesh programs
+    /// (`crate::indirect::mesh_emu`): 4 MiB, made on first use and kept in the unordered access
+    /// state between uses.
+    pub(crate) fn mesh_emu_commands(&self) -> Option<&(ID3D12Resource, u64, u64)> {
+        static BUFFER: OnceLock<Option<(ID3D12Resource, u64, u64)>> = OnceLock::new();
+        BUFFER.get_or_init(|| self.emu_buffer(4 << 20, "emulated mesh commands")).as_ref()
+    }
+
+    /// A device-local buffer of `size` bytes in the unordered access state, with its GPU address
+    /// and size (`None`, said, if it could not be made).
+    fn emu_buffer(&self, size: u64, what: &'static str) -> Option<(ID3D12Resource, u64, u64)> {
+        let desc = D3D12_RESOURCE_DESC {
+            Dimension: D3D12_RESOURCE_DIMENSION_BUFFER,
+            Width: size,
+            Height: 1,
+            DepthOrArraySize: 1,
+            MipLevels: 1,
+            SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+            Layout: D3D12_TEXTURE_LAYOUT_ROW_MAJOR,
+            Flags: D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS,
+            ..Default::default()
+        };
+        let mut made: Option<ID3D12Resource> = None;
+        // SAFETY: a buffer description and an out pointer.
+        let ok = unsafe {
+            self.device.CreateCommittedResource(
+                &D3D12_HEAP_PROPERTIES { Type: D3D12_HEAP_TYPE_DEFAULT, ..Default::default() },
+                D3D12_HEAP_FLAG_NONE,
+                &desc,
+                D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
+                None,
+                &mut made,
+            )
+        };
+        match (ok, made) {
+            (Ok(()), Some(buffer)) => {
+                tracing::info!(mb = size >> 20, "the buffer of {what}");
+                crate::host::name(&buffer, || what.to_owned());
+                // SAFETY: a live buffer.
+                let gpu = unsafe { buffer.GetGPUVirtualAddress() };
+                Some((buffer, gpu, size))
+            }
+            (e, _) => {
+                tracing::warn!(mb = size >> 20, error = ?e.err(), "no buffer of {what}: emulated mesh draws that need it are dropped");
+                None
+            }
+        }
     }
 
     /// Whether the host GPU supports the depth bounds test; logged once.

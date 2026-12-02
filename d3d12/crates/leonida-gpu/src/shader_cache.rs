@@ -465,7 +465,7 @@ fn encode(s: &HostShader) -> Vec<u8> {
     // With `LEONIDA_HW_RT=1`: the ray queries' record after the rest, none for
     // a program without any (so every other entry is as before).
     let q = &s.ray_queries;
-    if *q != leonida_shader::emit::RayQueries::default() {
+    if *q != leonida_shader::emit::RayQueries::default() || s.mesh_emulation.is_some() {
         word(&mut out, q.tlas_srvs.len() as u32);
         for &(tlas, table, dword) in &q.tlas_srvs {
             word(&mut out, u32::from(tlas));
@@ -477,6 +477,14 @@ fn encode(s: &HostShader) -> Vec<u8> {
         let why = q.why.as_deref().unwrap_or("");
         word(&mut out, why.len() as u32);
         out.extend(why.as_bytes());
+    }
+    // polaris-port: an emulated mesh program's draw after that (the ray queries' record is
+    // then written even when empty).
+    if let Some(m) = &s.mesh_emulation {
+        word(&mut out, m.vs.len() as u32);
+        out.extend(&m.vs);
+        word(&mut out, m.max_primitives);
+        word(&mut out, m.group_bytes);
     }
     out
 }
@@ -568,6 +576,14 @@ fn decode(bytes: &[u8]) -> Option<HostShader> {
             ray_queries.why = Some(String::from_utf8(why).ok()?);
         }
     }
+    let mut mesh_emulation = None;
+    if !r.0.is_empty() {
+        mesh_emulation = Some(leonida_shader::emit::MeshEmulation {
+            vs: r.list()?,
+            max_primitives: r.word()?,
+            group_bytes: r.word()?,
+        });
+    }
     r.0.is_empty().then_some(HostShader {
         stage,
         dxil,
@@ -580,6 +596,7 @@ fn decode(bytes: &[u8]) -> Option<HostShader> {
         root_indexed_views,
         half_views,
         ray_queries,
+        mesh_emulation,
     })
 }
 
@@ -663,6 +680,7 @@ mod tests {
     fn shader() -> HostShader {
         HostShader {
             ray_queries: Default::default(),
+            mesh_emulation: None,
             stage: HwStage::Ps,
             dxil: b"DXBC and the rest".to_vec(),
             user_data: vec![UserData {

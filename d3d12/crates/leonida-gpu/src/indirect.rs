@@ -42,6 +42,7 @@ use crate::host::{HostList, host, transition};
 
 pub(crate) mod amplify;
 pub(crate) mod batch;
+pub(crate) mod mesh_emu;
 
 const SOURCE: &str = r#"
 #define RS "RootConstants(num32BitConstants=8, b0), SRV(t0), SRV(t1), UAV(u0), UAV(u1)"
@@ -2399,6 +2400,66 @@ void main(uint3 g : SV_GroupID, uint i : SV_GroupIndex) {
         assert_eq!(validate_layout((0, 16, 1), 0, Some(6)), None);
         // Total byte size exceeding 32-bit ByteAddressBuffer indexing.
         assert_eq!(validate_layout((1, 20, u32::MAX), 0, None), None);
+    }
+
+    /// polaris-port: the converter of indirect emulated mesh executions (`mesh_emu`) on WARP.
+    /// Records of 5, 70,000 (a slot never filled: none), 0 and 7 groups, the count saying 4
+    /// (a fifth record of 3 is past it), and 4 groups to a pass: the 12 groups run as
+    /// [0, 4) of the first record; [4, 5) of it and [0, 3) of the fourth; [3, 7) of the fourth;
+    /// nothing. Each command carries the record's first group in the pass, its first slot and
+    /// the capacity, and its groups (dispatched, and drawn as instances of 96 vertices).
+    #[test]
+    fn warp_emulated_mesh_records_become_passes_of_commands() {
+        let Some(mut warp) = WarpHarness::new() else {
+            return;
+        };
+        let converter = make_from(&warp.device, mesh_emu::SOURCE).expect("the converter must compile on WARP");
+        const STRIDE: u32 = 12;
+        const MAX: u32 = 5;
+        const CAPACITY: u32 = 4;
+        const PASSES: u32 = 4;
+        let (args, args_ptr, args_gpu) = warp.shared_buffer(u64::from(STRIDE * MAX));
+        let (_count, count_ptr, count_gpu) = warp.shared_buffer(4);
+        let (cmds, cmds_ptr, cmds_gpu) = warp.shared_buffer(4096);
+        let records: [[u32; 3]; 5] = [[5, 1, 1], [70_000, 1, 1], [0, 0, 0], [7, 1, 1], [3, 1, 1]];
+        let draw_at = mesh_emu::HEADER + PASSES * MAX * mesh_emu::COMPUTE;
+        // SAFETY: mapped buffers of these sizes, which the GPU does not use yet.
+        unsafe {
+            std::ptr::copy_nonoverlapping(records.as_ptr().cast::<u8>(), args_ptr, (STRIDE * MAX) as usize);
+            count_ptr.cast::<u32>().write(4);
+            std::ptr::write_bytes(cmds_ptr, 0xEE, 4096);
+        }
+        let constants = [MAX, STRIDE, 1, CAPACITY, 96, PASSES, draw_at, 0];
+        // SAFETY: an open list of our own; the buffers live through the wait.
+        unsafe {
+            let l = &warp.list;
+            l.SetComputeRootSignature(&converter.root);
+            l.SetPipelineState(&converter.pso);
+            l.SetComputeRoot32BitConstants(0, 8, constants.as_ptr().cast(), 0);
+            l.SetComputeRootShaderResourceView(1, args_gpu);
+            l.SetComputeRootShaderResourceView(2, count_gpu);
+            l.SetComputeRootUnorderedAccessView(3, cmds_gpu);
+            l.Dispatch(1, 1, 1);
+        }
+        warp.submit_and_wait();
+        drop(args);
+        let word = |at: u32| {
+            // SAFETY: inside the mapped commands buffer, which the GPU is done with.
+            unsafe { cmds_ptr.add(at as usize).cast::<u32>().read() }
+        };
+        let counts: Vec<u32> = (0..PASSES).map(|p| word(p * 4)).collect();
+        assert_eq!(counts, [1, 2, 1, 0], "commands a pass");
+        // (pass, command) -> (first group, slot, groups)
+        let expected = [((0, 0), (0, 0, 4)), ((1, 0), (4, 0, 1)), ((1, 1), (0, 1, 3)), ((2, 0), (3, 0, 4))];
+        for ((pass, k), (first, slot, groups)) in expected {
+            let c = mesh_emu::HEADER + (pass * MAX + k) * mesh_emu::COMPUTE;
+            let compute: Vec<u32> = (0..7).map(|w| word(c + w * 4)).collect();
+            assert_eq!(compute, [first, slot, CAPACITY, 0, groups, 1, 1], "pass {pass} command {k}: dispatch");
+            let d = draw_at + (pass * MAX + k) * mesh_emu::DRAW;
+            let draw: Vec<u32> = (0..8).map(|w| word(d + w * 4)).collect();
+            assert_eq!(draw, [0, slot, CAPACITY, 0, 96, groups, 0, 0], "pass {pass} command {k}: draw");
+        }
+        drop(cmds);
     }
 
     /// WARP D3D12 execution test proving:

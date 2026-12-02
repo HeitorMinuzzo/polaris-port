@@ -6,7 +6,7 @@ It says which names exist and what the code's own comments say of them. It is **
 settings and says nothing of what a switch gains: for that read [findings.md](findings.md) first,
 and [how to measure frame rates](../../docs/measuring_fps.md) before trying one.
 
-696 names; 656 have a sentence of a comment below, the others no comment or only a bare list.
+699 names; 659 have a sentence of a comment below, the others no comment or only a bare list.
 
 - **Kind**: how the code reads it, where that can be told. "see the code" is a number, a path, a list or a
   switch read some other way; its default is not given here.
@@ -392,6 +392,7 @@ and [how to measure frame rates](../../docs/measuring_fps.md) before trying one.
 | `LEONIDA_MESH_AMPLIFY` | see the code | yes |  | yes | `leonida-gpu/indirect/amplify.rs` +2 | An amplification stage in front of the title's mesh pipelines, which launches an indirect execution of one record itself (`LEONIDA_MESH_AMPLIFY`; off by default, `LEONIDA_AB` can name it): no clamp pass ahead of the draw... |
 | `LEONIDA_MESH_AMPLIFY_DXIL` | see the code |  |  |  | `leonida-gpu/indirect/amplify.rs` | `LEONIDA_MESH_AMPLIFY_DXIL=&lt;file&gt;` takes another build of it from that file, to try one. |
 | `LEONIDA_MESH_EMULATE` | see the code |  |  |  | `leonida-gpu/host.rs` | `LEONIDA_MESH_EMULATE=1` emulates them on any host, `=0` never. |
+| `LEONIDA_MESH_EMU_INDIRECT` | see the code |  |  | yes | `leonida-gpu/draw.rs` | `LEONIDA_MESH_EMU_INDIRECT=0`: indirect mesh executions of an emulated pipeline are dropped (its direct dispatches still drawn), to tell whether a GPU hang comes from them. |
 | `LEONIDA_MESH_EMU_MB` | see the code |  |  |  | `leonida-gpu/host.rs` | `LEONIDA_MESH_EMU_MB` megabytes (64 without it; 1 to 1024). |
 | `LEONIDA_MESH_EMU_PASSES` | see the code |  |  |  | `leonida-gpu/indirect/mesh_emu.rs` | ...s as the records' groups could need (65,535 each), at most `LEONIDA_MESH_EMU_PASSES` (4 without it; 1 to 16) and as many as the buffer has room for.... |
 | `LEONIDA_MESH_OUTPUT_STRICT` | see the code |  |  |  | `leonida-gpu/shader_cache.rs` +1 | Experiment (`LEONIDA_MESH_OUTPUT_STRICT=1`): they are refused. |
@@ -719,6 +720,7 @@ and [how to measure frame rates](../../docs/measuring_fps.md) before trying one.
 
 | Name | Kind | A/B | L | F | Named in | In the code's words |
 |---|---|---|---|---|---|---|
+| `LEONIDA_BARY` | see the code |  |  | yes | `leonida-shader/emit/lower.rs` | Without them a pixel program reads its barycentrics from a plain `LEONIDA_BARY` input and a vertex `k` of an element from a constant `LEONIDA_VTX` input ([`BARY_NAME`], [`VERTEX_NAME`]), which only an emulated mesh progr... |
 | `LEONIDA_CVT_SATURATE` | see the code |  |  |  | `leonida-shader/emit/lower.rs` | `LEONIDA_CVT_SATURATE=0` restores the old lowering. |
 | `LEONIDA_DESC_WHY` | see the code |  |  |  | `leonida-shader/emit/lower.rs` |  |
 | `LEONIDA_DIV_FIXUP_ZERO_FIRST` | see the code |  |  |  | `leonida-shader/emit/lower.rs` | `LEONIDA_DIV_FIXUP_ZERO_FIRST=0` restores the old lowering. |
@@ -745,6 +747,7 @@ and [how to measure frame rates](../../docs/measuring_fps.md) before trying one.
 | `LEONIDA_SHADER_OPT` | see the code |  |  | yes | `leonida-shader/emit/bitcode/opt.rs` +2 | `LEONIDA_SHADER_OPT`: - unset: every pass but the wide loads (447). - `0`: none (the module as the lowering made it). - a number (decimal or `0x` hex): those passes; 1 dead code, 2 constants and identities, 4 one instruc... |
 | `LEONIDA_SHADER_SOURCE_HASH` | see the code |  |  |  | `leonida-shader/emit/mod.rs` +1 |  |
 | `LEONIDA_SHADER_SWITCHES` | see the code |  |  |  | `leonida-shader/emit/mesh_counts.rs` +3 |  |
+| `LEONIDA_VTX` | see the code |  |  | yes | `leonida-shader/emit/lower.rs` | Without them a pixel program reads its barycentrics from a plain `LEONIDA_BARY` input and a vertex `k` of an element from a constant `LEONIDA_VTX` input ([`BARY_NAME`], [`VERTEX_NAME`]), which only an emulated mesh progr... |
 | `LEONIDA_WARP` | see the code |  |  |  | `leonida-shader/emit/diff_tests.rs` +1 | Set `LEONIDA_WARP=1` to draw on WARP. |
 | `LEONIDA_WAVE_WHY` | see the code |  |  | yes | `leonida-shader/emit/lds_flags.rs` +2 | `LEONIDA_WAVE_WHY=1`: why a program keeps 64-lane waves (one line per reason) |
 | `LEONIDA_WAVE_WIDE_LAST` | see the code |  |  | yes | `leonida-shader/emit/mod.rs` | `LEONIDA_WAVE_WIDE_LAST=all` takes every group [`widen`] does, `0` none; `LEONIDA_WAVE_WIDE=0` turns the form off everywhere. |

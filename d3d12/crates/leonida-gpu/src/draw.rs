@@ -6943,6 +6943,11 @@ impl State {
         if kind == MESH
             && let Some(emu) = p.emulated.as_deref()
         {
+            if !emulated_indirect_on() {
+                crate::drops::note(Why::SkipList);
+                why("indirect emulated mesh executions are switched off (LEONIDA_MESH_EMU_INDIRECT=0)");
+                return false;
+            }
             args.refresh(list, arguments, len);
             if let Some((s, at)) = &counter {
                 s.refresh(list, *at, 4);
@@ -7165,6 +7170,13 @@ impl State {
 /// polaris-port: the groups the output buffer of emulated mesh programs holds of `emu`'s (at
 /// most 65,535: a dispatch's), and its GPU address. `None` (said once) if there is no buffer or
 /// not one group fits.
+/// polaris-port: `LEONIDA_MESH_EMU_INDIRECT=0`: indirect mesh executions of an emulated pipeline
+/// are dropped (its direct dispatches still drawn), to tell whether a GPU hang comes from them.
+fn emulated_indirect_on() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("LEONIDA_MESH_EMU_INDIRECT").is_none_or(|v| v != "0"))
+}
+
 fn emulated_buffer(emu: &crate::pipeline::host::Emulated) -> Option<(u32, u64)> {
     let (_, gpu, size) = crate::host::host()?.mesh_emu_buffer()?;
     let capacity = u32::try_from(size / u64::from(emu.group_bytes.max(1))).unwrap_or(u32::MAX).min(65_535);

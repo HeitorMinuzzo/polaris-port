@@ -410,8 +410,12 @@ pub(crate) struct Shadow {
 struct Card {
     /// The CPU's side, in the PC's memory: what `data` maps. Title memory
     /// is copied into it as into any copy, and what changed in it goes to
-    /// the card's side before the next submission.
-    staging: ID3D12Resource,
+    /// the card's side before the next submission. `None` with [`Plain`]
+    /// memory instead ([`plain_windows`]): no buffer of the card's.
+    staging: Option<ID3D12Resource>,
+    /// polaris-port: the CPU's side as plain memory of the process, which
+    /// `data` points at, if it is that ([`plain_windows`]).
+    _plain: Option<Plain>,
     /// The card side's bytes as they were when the submission's shaders
     /// started, in the card's memory too: made when shader writes are
     /// first declared for the copy, and compared with the card's side, on
@@ -939,6 +943,46 @@ fn card_room_for(size: u64) -> Option<ID3D12Resource> {
     buffer
 }
 
+/// polaris-port: whether the CPU's side of a window with a side in the card's memory
+/// ([`window_card_most`]) is plain memory of the process instead of a buffer in the PC's memory
+/// the card could read (`LEONIDA_WINDOWS_PLAIN`, on unless `0`). Nothing of the card's reads that
+/// side once each submission's bytes are taken out of it into memory of its own
+/// (`LEONIDA_SEND_OWN`, on by default) and the up-copy check is off: then it need not lie in
+/// memory the card can reach, which Windows keeps in the PC's memory and counts in the half of
+/// it the card may share. On an RX 580 with 16 GB that half ran out at the world's first frames
+/// (a list's `Close` failed with `E_OUTOFMEMORY`), windows' CPU sides 2.2 GB of it. Plain memory
+/// may be paged out.
+fn plain_windows() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        std::env::var_os("LEONIDA_WINDOWS_PLAIN").is_none_or(|v| v != "0") && crate::host::sends_own_bytes()
+    })
+}
+
+/// Plain memory of the process, committed, let go when this is dropped.
+struct Plain {
+    at: *mut u8,
+}
+
+impl Plain {
+    /// `len` bytes, all 0; `None` if Windows has no memory to commit.
+    fn new(len: u64) -> Option<Plain> {
+        use windows_sys::Win32::System::Memory::{MEM_COMMIT, MEM_RESERVE, PAGE_READWRITE, VirtualAlloc};
+        let len = usize::try_from(len).ok()?;
+        // SAFETY: a new allocation of our own.
+        let at = unsafe { VirtualAlloc(std::ptr::null(), len, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE) }.cast::<u8>();
+        (!at.is_null()).then_some(Plain { at })
+    }
+}
+
+impl Drop for Plain {
+    fn drop(&mut self) {
+        use windows_sys::Win32::System::Memory::{MEM_RELEASE, VirtualFree};
+        // SAFETY: our own allocation, which nothing points into once its copy is gone.
+        unsafe { VirtualFree(self.at.cast(), 0, MEM_RELEASE) };
+    }
+}
+
 /// The most bytes of windows outside buffers whose copies go to the card's
 /// memory (`LEONIDA_CARD_WINDOWS_MB`; 0, the default, none).
 ///
@@ -1448,6 +1492,30 @@ fn card_piece_of(start: usize, len: usize, span: &CardSpan, i: u32) -> (usize, u
 fn card_hashed_of(start: usize, size: usize, piece: usize) -> (usize, usize) {
     let (lo, hi) = piece_at(start, size, piece);
     (lo & !15, hi.next_multiple_of(16))
+}
+
+#[cfg(test)]
+mod plain_tests {
+    use super::Plain;
+
+    /// polaris-port: a window's plain CPU side is zeros, takes writes over its whole length, and
+    /// is given back when dropped (made and dropped many times over more memory than a test has).
+    #[test]
+    fn plain_memory_is_zeros_writable_and_given_back() {
+        const LEN: u64 = 3 << 20;
+        for round in 0..2048u32 {
+            let plain = Plain::new(LEN).expect("3 MB of plain memory");
+            // SAFETY: `LEN` bytes of our own.
+            let bytes = unsafe { std::slice::from_raw_parts_mut(plain.at, LEN as usize) };
+            if round == 0 {
+                assert!(bytes.iter().all(|&b| b == 0), "new plain memory is zeros");
+            }
+            bytes[0] = 1;
+            bytes[LEN as usize - 1] = 2;
+            assert_eq!((bytes[0], bytes[LEN as usize - 1]), (1, 2));
+        }
+        // 2,048 rounds of 3 MB: 6 GB, had any been kept.
+    }
 }
 
 #[cfg(test)]
@@ -6353,10 +6421,10 @@ impl Shadow {
 
     /// Of a copy in the card's memory: the CPU's side (PC memory), the
     /// card side's bytes from before if made yet, and their size.
-    pub(crate) fn card_sides(&self) -> Option<(&ID3D12Resource, Option<ID3D12Resource>, u64)> {
+    pub(crate) fn card_sides(&self) -> Option<(Option<&ID3D12Resource>, Option<ID3D12Resource>, u64)> {
         let card = self.card.as_ref()?;
         let before = card.before.lock().unwrap_or_else(|e| e.into_inner()).clone();
-        Some((&card.staging, before, card.size))
+        Some((card.staging.as_ref(), before, card.size))
     }
 
     /// Shader writes are declared for a copy in the card's memory: makes
@@ -6590,7 +6658,8 @@ impl Shadow {
         let mut shadow = Shadow::new(none(), data, 0, start, len);
         if card {
             shadow.card = Some(Card {
-                staging: none(),
+                staging: Some(none()),
+                _plain: None,
                 before: Mutex::default(),
                 dirty: Mutex::default(),
                 sent: Mutex::default(),
@@ -6754,7 +6823,8 @@ mod land_tests {
         unsafe { std::ptr::write_bytes(data, 0, len) };
         let mut shadow = Shadow::new(buffer.clone(), data, 0, title as u64, len as u64);
         shadow.card = Some(Card {
-            staging: buffer,
+            staging: Some(buffer),
+            _plain: None,
             before: Mutex::default(),
             dirty: Mutex::default(),
             sent: Mutex::default(),
@@ -7356,7 +7426,8 @@ fn lookup(address: u64, len: u64, any: bool) -> Option<Arc<Shadow>> {
                     "a buffer's host copy is in the card's memory"
                 );
                 let card = Card {
-                    staging: buffer,
+                    staging: Some(buffer),
+                    _plain: None,
                     before: Mutex::default(),
                     dirty: Mutex::default(),
                     sent: Mutex::default(),
@@ -7592,7 +7663,8 @@ pub(crate) fn by_address(start: u64, len: u64) -> Option<Arc<Shadow>> {
     shadow.window = true;
     shadow.changes_only.store(true, Ordering::Relaxed);
     shadow.card = Some(Card {
-        staging,
+        staging: Some(staging),
+        _plain: None,
         before: Mutex::default(),
         dirty: Mutex::default(),
         sent: Mutex::default(),
@@ -7713,15 +7785,26 @@ fn loose(address: u64, end: u64, unsized_ask: bool, any: bool) -> Option<Arc<Sha
         elide::made(&shadow);
         return Some(shadow);
     }
-    let (buffer, data) = host()?.shared_buffer(len)?;
-    crate::host::name(&buffer, || format!("title memory {start:#x}+{len:#x}"));
     // With room for windows on the card (`window_card_most`): shaders get a
-    // buffer there, and the one just made is the CPU's side.
-    let (buffer, card) = match window_card_for(len) {
-        Some(on_card) => {
+    // buffer there, and the CPU's side is one of the PC's memory: plain
+    // memory of the process where nothing of the card's reads it
+    // ([`plain_windows`]), else a buffer the card could read.
+    let on_card = window_card_for(len);
+    let plain = on_card.as_ref().filter(|_| plain_windows()).and_then(|_| Plain::new(len));
+    let (staging, data) = match &plain {
+        Some(plain) => (None, plain.at),
+        None => {
+            let (buffer, data) = host()?.shared_buffer(len)?;
+            crate::host::name(&buffer, || format!("title memory {start:#x}+{len:#x}"));
+            (Some(buffer), data)
+        }
+    };
+    let (buffer, card) = match (on_card, staging) {
+        (Some(on_card), staging) => {
             crate::host::name(&on_card, || format!("title memory {start:#x}+{len:#x} on the card"));
             let card = Card {
-                staging: buffer,
+                staging,
+                _plain: plain,
                 before: Mutex::default(),
                 dirty: Mutex::default(),
                 sent: Mutex::default(),
@@ -7733,10 +7816,12 @@ fn loose(address: u64, end: u64, unsized_ask: bool, any: bool) -> Option<Arc<Sha
             // (Counted where it was made: `window_card_for`.)
             (on_card, Some(card))
         }
-        None => {
+        (None, Some(buffer)) => {
             window_made(2, len);
             (buffer, None)
         }
+        // (`plain` is made only beside a card side.)
+        (None, None) => return None,
     };
     // SAFETY: a live buffer.
     let gpu = unsafe { buffer.GetGPUVirtualAddress() };

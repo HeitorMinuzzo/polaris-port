@@ -24,3 +24,7 @@ Opções extras vão depois do nome, por exemplo `Jogar.cmd -Log -ScratchFloor -
 Antes de jogar numa placa lenta como a RX 580, aumente o tempo limite da GPU do Windows (`TdrDelay` e `TdrDdiDelay`,
 em `HKLM\SYSTEM\CurrentControlSet\Control\GraphicsDrivers`, 60 s): os primeiros quadros do mundo levam segundos
 cada, e com os 2 s padrão o Windows reinicia a placa. E deixe RAM + arquivo de paginação somando 40 GB ou mais.
+
+Todos os atalhos já põem até 2 GB das janelas de memória do jogo na memória da placa (`-CardWindowsMB 2048`), com o
+lado do processador em memória comum: com 16 GB de RAM, a memória que o Windows deixa a placa compartilhar acabava.
+`-CardWindowsMB 0` volta ao jeito antigo.

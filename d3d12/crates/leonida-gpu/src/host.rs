@@ -5977,6 +5977,13 @@ mod menu;
 mod trainer;
 mod place;
 mod send;
+
+/// polaris-port: whether nothing of the card's reads the CPU sides of copies in the card's memory:
+/// each submission's bytes are taken out of them into memory of its own (`send::own`) and the
+/// up-copy check, which reads them on the card, is off (`crate::shadow`'s plain windows).
+pub(crate) fn sends_own_bytes() -> bool {
+    send::own() && !upcheck::on()
+}
 pub(crate) use send::{goes_as_words, words_under};
 // For the frame line, with `LEONIDA_SEND_TAKE_BESIDE=check` (`crate::copystat`).
 #[cfg(feature = "diagnostics")]
@@ -6782,8 +6789,11 @@ impl Host {
                             continue;
                         };
                         if own.is_none() {
+                            // (A plain CPU side, `staging` none, is made only with own sends.)
                             for &(a, b) in ranges {
-                                list.CopyBufferRegion(&shadow.buffer, a as u64, staging, a as u64, (b - a) as u64);
+                                if let Some(staging) = staging {
+                                    list.CopyBufferRegion(&shadow.buffer, a as u64, staging, a as u64, (b - a) as u64);
+                                }
                             }
                         }
                         let bytes: u64 = ranges.iter().map(|&(a, b)| (b - a) as u64).sum();

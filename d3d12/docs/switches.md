@@ -6,7 +6,7 @@ It says which names exist and what the code's own comments say of them. It is **
 settings and says nothing of what a switch gains: for that read [findings.md](findings.md) first,
 and [how to measure frame rates](../../docs/measuring_fps.md) before trying one.
 
-704 names; 664 have a sentence of a comment below, the others no comment or only a bare list.
+705 names; 665 have a sentence of a comment below, the others no comment or only a bare list.
 
 - **Kind**: how the code reads it, where that can be told. "see the code" is a number, a path, a list or a
   switch read some other way; its default is not given here.
@@ -125,7 +125,7 @@ and [how to measure frame rates](../../docs/measuring_fps.md) before trying one.
 | `LEONIDA_ALIAS_LATER` | on, `0` turns it off | yes |  |  | `leonida-gpu/queue.rs` | Whether the title's page-mapping copies are done by a thread of ours behind its call (`LEONIDA_ALIAS_LATER=0`: in the call, as before; needs the line of submissions). |
 | `LEONIDA_ALIAS_QUICK` | off unless set and not `0` | yes |  | yes | `leonida-gpu/resource.rs` | Off unless `LEONIDA_ALIAS_QUICK=1`; by turns under A/B. |
 | `LEONIDA_ALLOCATOR_TRIM` | see the code |  |  | yes | `leonida-gpu/host.rs` +2 | Whether host command allocators are taken anew now and then (`LEONIDA_ALLOCATOR_TRIM=1`; off by default), and after how many seconds (`LEONIDA_ALLOCATOR_TRIM_S`, 30, 5 to 3600). |
-| `LEONIDA_ALLOCATOR_TRIM_S` | see the code |  |  |  | `leonida-gpu/host.rs` | Whether host command allocators are taken anew now and then (`LEONIDA_ALLOCATOR_TRIM=1`; off by default), and after how many seconds (`LEONIDA_ALLOCATOR_TRIM_S`, 30, 5 to 3600). |
+| `LEONIDA_ALLOCATOR_TRIM_S` | see the code |  |  |  | `leonida-gpu/host.rs` +1 | Whether host command allocators are taken anew now and then (`LEONIDA_ALLOCATOR_TRIM=1`; off by default), and after how many seconds (`LEONIDA_ALLOCATOR_TRIM_S`, 30, 5 to 3600). |
 | `LEONIDA_AMBIENT` | see the code |  | yes |  | `leonida-gpu/ambient.rs` +3 | `LEONIDA_AMBIENT`: - unset or `0`/`off`: the title's own output. - a number: that share of the estimate (1: all of it). - `constant:&lt;level&gt;`: the constant, as beloooo's fork has it. |
 | `LEONIDA_AMBIENT_AIR` | see the code |  | yes |  | `leonida-gpu/ambient.rs` +2 | `LEONIDA_AMBIENT_AIR` bounds what the air scatters by a multiple of the light around. |
 | `LEONIDA_AMBIENT_ALPHA` | see the code | yes | yes |  | `leonida-gpu/ambient.rs` +1 | The most light transparent surfaces and particles get from around them, as a multiple of the light around (`LEONIDA_AMBIENT_ALPHA=&lt;multiple&gt;`; unset or 0: what the title has). |
@@ -191,7 +191,7 @@ and [how to measure frame rates](../../docs/measuring_fps.md) before trying one.
 | `LEONIDA_CARD_SPANS` | see the code |  |  |  | `leonida-gpu/host/spans.rs` | Diagnostics: how long the card itself works on our submissions, by its own timestamps (`LEONIDA_CARD_SPANS=1`). |
 | `LEONIDA_CARD_STEPS` | see the code |  | yes | yes | `leonida-gpu/host/card_steps.rs` +3 | Steps of a submission that read title memory flights in the air may still write, done on the card in the flights' order instead of on the CPU after a wait for them (`LEONIDA_CARD_STEPS`, see [`stage`]). |
 | `LEONIDA_CARD_STEPS_ON` | on, `0` turns it off | yes |  |  | `leonida-gpu/host/card_steps.rs` | `LEONIDA_AB=&lt;s&gt;,LEONIDA_CARD_STEPS_ON` measures what the planning costs against what it saves (off: no plan, the old wait for the flights where a step reads what they write). |
-| `LEONIDA_CARD_WINDOWS_MB` | see the code |  |  | yes | `leonida-gpu/shadow.rs` | ... says 1,536), and nothing for the windows outside buffers (`LEONIDA_CARD_WINDOWS_MB`, [`window_card_most`]), which are turned down from eight tenths of the card's budget on ([`window_room_for`]).... |
+| `LEONIDA_CARD_WINDOWS_MB` | see the code |  |  | yes | `leonida-gpu/shadow.rs` +1 | ... says 1,536), and nothing for the windows outside buffers (`LEONIDA_CARD_WINDOWS_MB`, [`window_card_most`]), which are turned down from eight tenths of the card's budget on ([`window_room_for`]).... |
 | `LEONIDA_CLAIM_READ_FIRST` | on, `0` turns it off | yes |  |  | `leonida-gpu/texture.rs` | A change after the load is claimed by the next list. LEONIDA_CLAIM_READ_FIRST=0 restores the swaps. |
 | `LEONIDA_CLOSED_AHEAD` | on, `0` turns it off | yes |  | yes | `leonida-gpu/list.rs` | `LEONIDA_CLOSED_AHEAD=0`: closed there, as before. |
 | `LEONIDA_COMMITTED_QUERY` | see the code |  |  |  | `leonida-gpu/texture.rs` | Whether the two questions above and below are put to `VirtualQuery`, as they were (`LEONIDA_COMMITTED_QUERY=1`). |
@@ -325,7 +325,7 @@ and [how to measure frame rates](../../docs/measuring_fps.md) before trying one.
 | `LEONIDA_INDIRECT_RUNS` | off unless set and not `0` |  |  | yes | `leonida-gpu/draw.rs` | `LEONIDA_INDIRECT_RUNS=1` (diagnostics; off): [`INDIRECT_RUNS`] counted, which copies every indirect execution's root arguments. |
 | `LEONIDA_INDIRECT_WIDE` | see the code |  |  | yes | `leonida-gpu/indirect.rs` | ...h, 2^20 ([`SOURCE`]'s GROUPS) what is bounded here anyway (`LEONIDA_INDIRECT_WIDE=0`: 65,535; a record that asks for more still runs 65,535).... |
 | `LEONIDA_INDIRECT_WINDOW` | see the code |  | yes |  | `leonida-gpu/draw.rs` +3 | Whether indirect draws that read record after record of one argument buffer are clamped a window at a time (`LEONIDA_INDIRECT_WINDOW=1`; off by default). |
-| `LEONIDA_INPLACE` | see the code |  |  |  | `leonida-gpu/inplace.rs` | `LEONIDA_INPLACE`: 0 (unset) off. 1: a window of title memory outside buffers that lies in private memory committed whole is not copied: a part of the title's allocation is opened as a host heap and the window is a buffe... |
+| `LEONIDA_INPLACE` | see the code |  |  |  | `leonida-gpu/inplace.rs` +2 | `LEONIDA_INPLACE`: 0 (unset) off. 1: a window of title memory outside buffers that lies in private memory committed whole is not copied: a part of the title's allocation is opened as a host heap and the window is a buffe... |
 | `LEONIDA_INPLACE_MB` | see the code |  |  |  | `leonida-gpu/inplace.rs` | The most title memory in place at once, in bytes (`LEONIDA_INPLACE_MB`, 4096): opening locks the pages into the PC's memory, also those the title never touched. |
 | `LEONIDA_INPLACE_PROBE` | see the code |  |  |  | `leonida-gpu/host.rs` +1 | This file holds the two openings Direct3D has, a probe that says what this PC's driver makes of them (`LEONIDA_INPLACE_PROBE`), and a census of which title memory could be opened. |
 | `LEONIDA_INPLACE_PROBE_MB` | see the code |  |  |  | `leonida-gpu/inplace.rs` |  |
@@ -397,7 +397,7 @@ and [how to measure frame rates](../../docs/measuring_fps.md) before trying one.
 | `LEONIDA_MESH_EMU_MB` | see the code |  |  |  | `leonida-gpu/host.rs` | `LEONIDA_MESH_EMU_MB` megabytes (64 without it; 1 to 1024). |
 | `LEONIDA_MESH_EMU_PASSES` | see the code |  |  |  | `leonida-gpu/indirect/mesh_emu.rs` | ...s as the records' groups could need (65,535 each), at most `LEONIDA_MESH_EMU_PASSES` (4 without it; 1 to 16) and as many as the buffer has room for.... |
 | `LEONIDA_MESH_OUTPUT_STRICT` | see the code |  |  |  | `leonida-gpu/shader_cache.rs` +1 | Experiment (`LEONIDA_MESH_OUTPUT_STRICT=1`): they are refused. |
-| `LEONIDA_MESH_TEST` | see the code |  |  |  | `leonida-gpu/draw.rs` | An experiment on mesh draws (`LEONIDA_MESH_TEST`): 1 for `skip` (none is issued), 2 for `scissor` (each runs its shaders but rasterises one pixel), 0 otherwise. |
+| `LEONIDA_MESH_TEST` | see the code |  |  |  | `leonida-gpu/draw.rs` +1 | An experiment on mesh draws (`LEONIDA_MESH_TEST`): 1 for `skip` (none is issued), 2 for `scissor` (each runs its shaders but rasterises one pixel), 0 otherwise. |
 | `LEONIDA_METER_BESIDE` | on, `0` turns it off | yes |  | yes | `leonida-gpu/host.rs` | `LEONIDA_METER_BESIDE` (on unless `0`): the frame meter's lines of each second are made on a thread of their own instead of in the present, on the line's thread, which the frame waits for. |
 | `LEONIDA_MIN_LOD_KEPT` | on, `0` turns it off | yes |  |  | `leonida-gpu/tiles.rs` | `LEONIDA_MIN_LOD_KEPT=0`: reduced by as many levels as the view's start moved, as before (`LEONIDA_AB` can flip it for the views made from then on). |
 | `LEONIDA_NAN_SCRUB` | see the code |  | yes |  | `leonida-gpu/host/menu.rs` +4 | `LEONIDA_NAN_SCRUB=1` (off by default): see `Lower::scrub_nan`. |
@@ -509,7 +509,7 @@ and [how to measure frame rates](../../docs/measuring_fps.md) before trying one.
 | `LEONIDA_SECTION_MB` | see the code |  | yes | yes | `leonida-gpu/inplace.rs` +2 | `LEONIDA_SECTION_MB=&lt;MiB&gt;` makes an allocation of sections of that many MiB at most (unset, 0 or not a number: all its pages in one section, as before). |
 | `LEONIDA_SEND_BAR` | see the code |  |  |  | `leonida-gpu/host/send.rs` | Whether the memory lies in the card's memory, written by the CPU through the bus (`LEONIDA_SEND_BAR=1`): the copies on the card's drawing queue, which nothing overlaps, then cross no bus. |
 | `LEONIDA_SEND_CHANGED` | see the code | yes |  | yes | `leonida-gpu/host.rs` +1 | Whether a refresh of a copy in the card's memory takes, and sends up, the dwords that title memory changed and no others (`LEONIDA_SEND_CHANGED=1`; off: the 64 KiB pages written since it last took them, whole). |
-| `LEONIDA_SEND_OWN` | see the code |  |  |  | `leonida-gpu/host/send.rs` | What goes up to copies in the card's memory goes up as it was when its submission was prepared (`LEONIDA_SEND_OWN`, on by default; `0`: as before). |
+| `LEONIDA_SEND_OWN` | see the code |  |  |  | `leonida-gpu/host/send.rs` +1 | What goes up to copies in the card's memory goes up as it was when its submission was prepared (`LEONIDA_SEND_OWN`, on by default; `0`: as before). |
 | `LEONIDA_SEND_TAKE_BESIDE` | see the code | yes |  | yes | `leonida-gpu/host.rs` +1 | ...re waited for before that list is closed ([`Own::settle`]; `LEONIDA_SEND_TAKE_BESIDE=0`: waited for in `take`, as before; `check`: the bytes are compared with where they came from when they are waited for, which reads up... |
 | `LEONIDA_SHADER_SAVE` | see the code |  |  |  | `leonida-gpu/pipeline.rs` +1 | `LEONIDA_SHADER_SAVE=&lt;dir&gt;`: each shader as the title gave it (`.cdxil`) and as translated (`.dxil`), by the hash crash reports name it with |
 | `LEONIDA_SHARPEN` | see the code |  |  |  | `leonida-gpu/compose.rs` | Leonida: the scene sharpened before the interface goes over it (SHARPEN, 0 to 1, set when the pass is made from LEONIDA_SHARPEN). |
@@ -638,6 +638,7 @@ and [how to measure frame rates](../../docs/measuring_fps.md) before trying one.
 | `LEONIDA_WINDOWS_BAR_LINE` | see the code |  |  |  | `leonida-gpu/shadow.rs` | `LEONIDA_WINDOWS_BAR_LINE`, 80 unless set (to 50 to 97). |
 | `LEONIDA_WINDOWS_BAR_MB` | see the code |  | yes | yes | `leonida-gpu/shadow.rs` +1 | The most bytes of windows outside buffers that lie in the card's memory and are filled by the CPU through the bus (`LEONIDA_WINDOWS_BAR_MB`; 0, the default, none): one buffer (`D3D12_HEAP_TYPE_GPU_UPLOAD`), no CPU's side... |
 | `LEONIDA_WINDOWS_OWN` | see the code |  |  |  | `leonida-gpu/shadow.rs` | Whether windows outside buffers have two sides too, so that submissions in the air read the bytes they were prepared with (`LEONIDA_WINDOWS_OWN=1`; off by default: it takes the windows' bytes again, 3.3 GB in capture rep... |
+| `LEONIDA_WINDOWS_PLAIN` | see the code |  |  |  | `leonida-gpu/shadow.rs` +1 | ...nstead of a buffer in the PC's memory the card could read (`LEONIDA_WINDOWS_PLAIN`, on unless `0`).... |
 | `LEONIDA_WINDOW_KB` | see the code |  |  |  | `leonida-gpu/shadow.rs` +1 | ...hole windows (foxhound: about 280 MB less card memory with `LEONIDA_WINDOW_KB=1024`, `LEONIDA_WINDOW_TAILS=1` and `LEONIDA_LOOSE_READ=1`, the same frame rate).... |
 | `LEONIDA_WINDOW_TAILS` | see the code |  |  |  | `leonida-gpu/shadow.rs` +1 | ...out 280 MB less card memory with `LEONIDA_WINDOW_KB=1024`, `LEONIDA_WINDOW_TAILS=1` and `LEONIDA_LOOSE_READ=1`, the same frame rate).... |
 | `LEONIDA_WRITE_SITES` | see the code |  |  | yes | `leonida-gpu/titlewrite.rs` +1 | With `LEONIDA_WRITE_SITES=&lt;file&gt;`, a place that can be made to look first (`can_look`) and mostly left it is written into that file, for the next start (`leonida_loader::write_sites`). |
@@ -748,7 +749,7 @@ and [how to measure frame rates](../../docs/measuring_fps.md) before trying one.
 | `LEONIDA_NAN_SCRUB_STORE_INF` | see the code |  |  |  | `leonida-shader/emit/lower.rs` +1 | ...e scrub (`LEONIDA_NAN_SCRUB`) still makes NaN 0 there (on; `LEONIDA_NAN_SCRUB_STORE_INF=0`: as the colours, held at 65504 with its sign or 0 by [`nan_scrub_holds_infinity`], as before).... |
 | `LEONIDA_NULL_VIEW_SIZE` | see the code |  |  |  | `leonida-shader/emit/lower.rs` +1 | ...nd one level, as the console's empty descriptor reads (on; `LEONIDA_NULL_VIEW_SIZE=0`: the host's zeros less one, as before).... |
 | `LEONIDA_SCALAR_MINMAX_SCC` | see the code |  |  |  | `leonida-shader/emit/lower.rs` | `LEONIDA_SCALAR_MINMAX_SCC=0` restores the old lowering. |
-| `LEONIDA_SHADER_LOOP_LIMIT` | see the code |  |  |  | `leonida-shader/emit/mod.rs` | With the `diagnostics` feature, `LEONIDA_SHADER_LOOP_LIMIT` (decimal or `0x` hex, at least 1) sets it instead. |
+| `LEONIDA_SHADER_LOOP_LIMIT` | see the code |  |  |  | `leonida-shader/emit/mod.rs` +1 | With the `diagnostics` feature, `LEONIDA_SHADER_LOOP_LIMIT` (decimal or `0x` hex, at least 1) sets it instead. |
 | `LEONIDA_SHADER_OPT` | see the code |  |  | yes | `leonida-shader/emit/bitcode/opt.rs` +2 | `LEONIDA_SHADER_OPT`: - unset: every pass but the wide loads (447). - `0`: none (the module as the lowering made it). - a number (decimal or `0x` hex): those passes; 1 dead code, 2 constants and identities, 4 one instruc... |
 | `LEONIDA_SHADER_SOURCE_HASH` | see the code |  |  |  | `leonida-shader/emit/mod.rs` +1 |  |
 | `LEONIDA_SHADER_SWITCHES` | see the code |  |  |  | `leonida-shader/emit/mesh_counts.rs` +3 |  |

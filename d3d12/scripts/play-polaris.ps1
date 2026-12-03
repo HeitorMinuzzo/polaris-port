@@ -91,6 +91,12 @@
 # -CardTiming     LEONIDA_GPU_TIMING=1 with LEONIDA_D3D12_DRED=1 (docs/measuring_fps.md: the launcher's DRED is not
 #                 enough): every command between two GPU timestamps, and the log lists the card's time by command and
 #                 the heaviest kinds. Each list is then submitted on its own: much slower, and DRED takes more memory.
+# -AbRtResolve    what the ray-tracing resolve passes cost the card, in one run: every 10 s (LEONIDA_AB) the next phase
+#                 leaves out, or runs again, the 1,000 CS_RaytracingResolve and 34 traced-shadow programs of
+#                 rt_off_hashes.txt (LEONIDA_SKIP_TRY_A). They run by default (every ray a miss: left out, foliage in
+#                 shade and blinds showed magenta blocks); on an RTX they cost the card 23 to 40 ms a frame. The log's
+#                 "A/B phase" lines give each phase's frame and the card's busy time. A timing test: the picture is
+#                 wrong in the phases that leave them out.
 # All of it is a starting point, not a measurement on an RX 580: compare with the F3 panel.
 param(
     [string]$Skip = 'bvhskin,killfx',
@@ -115,6 +121,7 @@ param(
     [switch]$Measure,
     [ValidateRange(30, 3600)][int]$MeasureAt = 330,
     [switch]$CardTiming,
+    [switch]$AbRtResolve,
     [ValidateRange(0, 16)][int]$MeshPasses = 1,
     [switch]$NoWaterLight,
     [switch]$StreamBound,
@@ -155,6 +162,11 @@ if ($CardTiming) {
     $weak.LEONIDA_GPU_TIMING = '1'
     $weak.LEONIDA_D3D12_DRED = '1'
     $weak.LEONIDA_GPU_TIMING_KINDS = '60'
+}
+if ($AbRtResolve) {
+    $weak.LEONIDA_SKIP_TRY_A = (Get-Content (Join-Path $PSScriptRoot 'rt_off_hashes.txt') -Raw).Trim()
+    $weak.LEONIDA_AB = '10,LEONIDA_SKIP_TRY_A'
+    Write-Host '-AbRtResolve: the ray resolve passes go out and back every 10 s (magenta blocks in half of the phases are expected)'
 }
 if ($Measure) {
     $logs = Join-Path $env:LOCALAPPDATA 'Leonida\logs'

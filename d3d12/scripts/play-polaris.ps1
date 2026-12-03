@@ -62,6 +62,8 @@
 #                 (a test: a hang that goes away came from the pixels they cover).
 # -LoopLimit N    LEONIDA_SHADER_LOOP_LIMIT=N: shader loops are left after N iterations (2^20 without it; a test: a hang
 #                 that goes away came from loops run to the limit). Every shader is translated again on the first start.
+# -InPlace        LEONIDA_INPLACE=1: windows of title memory outside buffers are given to the card as the title's own memory
+#                 instead of copies in memory shared with the card (experimental: less RAM; their pages stay locked in it).
 # All of it is a starting point, not a measurement on an RX 580: compare with the F3 panel.
 param(
     [string]$Skip = 'bvhskin,killfx',
@@ -77,6 +79,7 @@ param(
     [switch]$NoEmuDraw,
     [switch]$MeshOnePixel,
     [int]$LoopLimit = 0,
+    [switch]$InPlace,
     [switch]$NoWaterLight,
     [switch]$StreamBound,
     [ValidateSet('1080', '720', '540', '480')][string]$Lowest = '540',
@@ -105,6 +108,7 @@ if ($NoEmuIndirect) { $weak.LEONIDA_MESH_EMU_INDIRECT = '0' }
 if ($NoEmuDraw) { $weak.LEONIDA_MESH_EMU_DRAW = '0' }
 if ($MeshOnePixel) { $weak.LEONIDA_MESH_TEST = 'scissor' }
 if ($LoopLimit -gt 0) { $weak.LEONIDA_SHADER_LOOP_LIMIT = "$LoopLimit" }
+if ($InPlace) { $weak.LEONIDA_INPLACE = '1' }
 if ($Skip -eq 'balanced') { $Skip = 'bvhskin,killfx,fog,fogvol,cloudbake,farshadow,bloodcut,blooddecal,ptfxhit' }
 if ($Skip -and $Skip -ne 'none') {
     $files = foreach ($group in $Skip -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ }) {

@@ -6408,7 +6408,11 @@ impl Host {
     pub(crate) fn mesh_emu_commands(&self, set: usize) -> Option<&(ID3D12Resource, u64, u64)> {
         static BUFFERS: [OnceLock<Option<(ID3D12Resource, u64, u64)>>; 2] = [OnceLock::new(), OnceLock::new()];
         BUFFERS[set]
-            .get_or_init(|| self.emu_buffer(crate::indirect::mesh_emu::COMMANDS_BYTES, "emulated mesh commands"))
+            .get_or_init(|| {
+                use crate::indirect::mesh_emu::{COMMANDS_BYTES, RUN_MOST};
+                // (A run's executions each have their commands at their place.)
+                self.emu_buffer(RUN_MOST as u64 * COMMANDS_BYTES, "emulated mesh commands")
+            })
             .as_ref()
     }
 

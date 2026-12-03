@@ -49,6 +49,9 @@ pub(crate) const COMMAND: u32 = 16;
 pub(crate) const DRAWS: u32 = MOST_PASSES * COMMAND;
 /// The commands buffer's bytes.
 pub(crate) const COMMANDS_BYTES: u64 = 2 * DRAWS as u64;
+/// The executions a run records phase by phase at most ([`runs_on`]): each has its commands at
+/// its place in the commands buffer, which holds that many.
+pub(crate) const RUN_MOST: usize = 32;
 /// The bytes of a table entry: a group's number in its record.
 const ENTRY: u32 = 4;
 
@@ -257,6 +260,71 @@ pub(crate) fn turns() -> bool {
     *ON.get_or_init(|| std::env::var_os("LEONIDA_MESH_EMU_TURNS").is_none_or(|v| v != "0"))
 }
 
+/// Whether indirect executions of emulated mesh programs that follow one another on a list,
+/// with only pipeline and root argument sets between, are held and recorded phase by phase
+/// (`crate::draw::State::flush_mesh_run`): the converters of the run, one barrier, their compute
+/// forms, one barrier, their draws, each execution in its own slice of the output buffer
+/// ([`slices`]); in the order of the title's draws. Each barrier is the card finishing all it
+/// was given, and these executions are a few groups each: some 3,100 a frame on an RX 580, in
+/// runs of about 11. Only with one pass an execution (`LEONIDA_MESH_EMU_PASSES=1`, the
+/// launcher's default): with more, a pass's draw must come before the next pass's groups. On
+/// by default; `LEONIDA_MESH_EMU_RUNS=0` records each execution at once, as before.
+pub(crate) fn runs_on() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("LEONIDA_MESH_EMU_RUNS").is_none_or(|v| v != "0") && most_passes() == 1)
+}
+
+/// One execution's slice of the output buffer in a run ([`slices`]): its first slot (in its own
+/// group's bytes), the slots it holds, and where its table begins, in bytes from the buffer's
+/// start.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Slice {
+    pub(crate) first: u32,
+    pub(crate) capacity: u32,
+    pub(crate) table_at: u32,
+}
+
+impl Slice {
+    /// The control constants of the compute form (`[first group, first slot, end of the slots,
+    /// table]`): slot `first + g` for group `g`, whose table entry is the `g`th of this slice's
+    /// table (the shader reads it at `table + slot * 4`).
+    pub(crate) fn compute_ctrl(&self) -> [u32; 4] {
+        let table = self.table_at.wrapping_sub(self.first * ENTRY);
+        [0, self.first, self.first + self.capacity, table]
+    }
+
+    /// The control constants of the vertex shader: instance `i` is slot `first + i`.
+    pub(crate) fn draw_ctrl(&self) -> [u32; 4] {
+        [0, self.first, self.first + self.capacity, 0]
+    }
+}
+
+/// The output buffer of `size` bytes cut among a run's executions, each `(group bytes, weight)`:
+/// the bytes go by weight (the records an execution may have), each slice starting at a slot of
+/// its own group's size and holding its table after its slots, as [`layout`] lays out a whole
+/// buffer. `None` if an execution would have no slot.
+pub(crate) fn slices(size: u64, wants: &[(u32, u32)]) -> Option<Vec<Slice>> {
+    let size = size.min(u64::from(u32::MAX));
+    let weights: u64 = wants.iter().map(|&(_, w)| u64::from(w.max(1))).sum();
+    let mut start = 0u64;
+    let mut out = Vec::with_capacity(wants.len());
+    for &(group_bytes, weight) in wants {
+        let end = start + size * u64::from(weight.max(1)) / weights.max(1);
+        let group_bytes = group_bytes.max(1);
+        let first = start.div_ceil(u64::from(group_bytes));
+        let begins = first * u64::from(group_bytes);
+        let (capacity, table_at) = layout(end.checked_sub(begins)?, group_bytes)?;
+        let table_at = u32::try_from(begins + u64::from(table_at)).ok()?;
+        out.push(Slice { first: u32::try_from(first).ok()?, capacity, table_at });
+        start = end;
+    }
+    Some(out)
+}
+
+/// Runs recorded phase by phase ([`runs_on`]), and held executions that did not run.
+pub(crate) static RUNS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+pub(crate) static RUN_DROPS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 /// For the frame-rate line: the executions and the waits they left out.
 pub(crate) fn line(frames: f64) {
     use std::sync::atomic::Ordering::Relaxed;
@@ -266,6 +334,12 @@ pub(crate) fn line(frames: f64) {
             "indirect executions of emulated mesh pipelines per frame: {all:.0}, {left:.0} of them without a wait for every shader write of their own \
              (LEONIDA_MESH_EMU_WAIT_ALWAYS={})",
             u8::from(!waits_left_out())
+        );
+    }
+    let [runs, drops] = [&RUNS, &RUN_DROPS].map(|c| c.swap(0, Relaxed) as f64 / frames);
+    if runs > 0.0 || drops > 0.0 {
+        tracing::info!(
+            "runs of emulated mesh executions recorded phase by phase per frame: {runs:.1}; held executions that did not run: {drops:.1}              (LEONIDA_MESH_EMU_RUNS)"
         );
     }
 }
@@ -348,6 +422,35 @@ impl Turn {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// polaris-port: a run's executions get slices of the buffer that do not overlap, each with
+    /// its table after its slots, the bytes by weight; the compute form's constants find a
+    /// group's table entry at the slice's table and its slot inside the slice.
+    #[test]
+    fn emulated_mesh_runs_cut_the_buffer_into_slices() {
+        let size = 1 << 20;
+        let wants = [(512, 1), (1000, 2), (96, 1)];
+        let s = slices(size, &wants).unwrap();
+        let mut end = 0u64;
+        for (slice, &(group_bytes, _)) in s.iter().zip(&wants) {
+            let begins = u64::from(slice.first) * u64::from(group_bytes);
+            assert!(begins >= end, "{slice:?} starts inside the slice before");
+            assert_eq!(u64::from(slice.table_at), begins + u64::from(slice.capacity) * u64::from(group_bytes));
+            end = u64::from(slice.table_at) + u64::from(slice.capacity) * u64::from(ENTRY * most_passes());
+            assert!(end <= size, "{slice:?} goes past the buffer");
+            // Group 5's entry: the slice's table, 5 entries on.
+            let [_, first, past, table] = slice.compute_ctrl();
+            assert_eq!(table.wrapping_add((first + 5) * ENTRY), slice.table_at + 5 * ENTRY);
+            assert_ne!(table, 0, "a table of 0 reads as a direct dispatch");
+            assert_eq!(past - first, slice.capacity);
+            assert_eq!(slice.draw_ctrl(), [0, first, past, 0]);
+        }
+        // The second wants twice the first's bytes.
+        let bytes = |i: usize| u64::from(s[i].capacity) * u64::from(wants[i].0);
+        assert!(bytes(1) > bytes(0) * 3 / 2, "{s:?}");
+        // No room for a group of more bytes than a slice: none.
+        assert_eq!(slices(1000, &[(600, 1), (600, 1)]), None);
+    }
 
     /// polaris-port: with two sets the draws alternate, each set's debt from its last draw is
     /// taken by the other set's next barrier, so a set is never written while it owes; with one

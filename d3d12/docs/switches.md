@@ -6,7 +6,7 @@ It says which names exist and what the code's own comments say of them. It is **
 settings and says nothing of what a switch gains: for that read [findings.md](findings.md) first,
 and [how to measure frame rates](../../docs/measuring_fps.md) before trying one.
 
-710 names; 670 have a sentence of a comment below, the others no comment or only a bare list.
+711 names; 671 have a sentence of a comment below, the others no comment or only a bare list.
 
 - **Kind**: how the code reads it, where that can be told. "see the code" is a number, a path, a list or a
   switch read some other way; its default is not given here.
@@ -324,7 +324,7 @@ and [how to measure frame rates](../../docs/measuring_fps.md) before trying one.
 | `LEONIDA_INDIRECT_BATCH_4` | see the code | yes |  |  | `leonida-gpu/draw.rs` |  |
 | `LEONIDA_INDIRECT_CARD_BUDGET` | see the code |  |  |  | `leonida-gpu/host.rs` +1 | Whether a list's indirect-work budget lives in the card's own memory (`LEONIDA_INDIRECT_CARD_BUDGET=0` keeps it in memory the CPU maps, as before). |
 | `LEONIDA_INDIRECT_REST` | see the code |  |  | yes | `leonida-gpu/indirect.rs` | Whether a record that does not fit in what is left of its list's budget takes the rest, so that every record after it runs empty too (`LEONIDA_INDIRECT_REST=1`; off by default so one oversized record takes nothing and la... |
-| `LEONIDA_INDIRECT_RUNS` | off unless set and not `0` |  |  | yes | `leonida-gpu/draw.rs` | `LEONIDA_INDIRECT_RUNS=1` (diagnostics; off): [`INDIRECT_RUNS`] counted, which copies every indirect execution's root arguments. |
+| `LEONIDA_INDIRECT_RUNS` | off unless set and not `0` |  |  | yes | `leonida-gpu/draw.rs` +1 | `LEONIDA_INDIRECT_RUNS=1` (diagnostics; off): [`INDIRECT_RUNS`] counted, which copies every indirect execution's root arguments. |
 | `LEONIDA_INDIRECT_WIDE` | see the code |  |  | yes | `leonida-gpu/indirect.rs` | ...h, 2^20 ([`SOURCE`]'s GROUPS) what is bounded here anyway (`LEONIDA_INDIRECT_WIDE=0`: 65,535; a record that asks for more still runs 65,535).... |
 | `LEONIDA_INDIRECT_WINDOW` | see the code |  | yes |  | `leonida-gpu/draw.rs` +3 | Whether indirect draws that read record after record of one argument buffer are clamped a window at a time (`LEONIDA_INDIRECT_WINDOW=1`; off by default). |
 | `LEONIDA_INPLACE` | see the code |  |  |  | `leonida-gpu/inplace.rs` +2 | `LEONIDA_INPLACE`: 0 (unset) off. 1: a window of title memory outside buffers that lies in private memory committed whole is not copied: a part of the title's allocation is opened as a host heap and the window is a buffe... |
@@ -397,7 +397,8 @@ and [how to measure frame rates](../../docs/measuring_fps.md) before trying one.
 | `LEONIDA_MESH_EMU_DRAW` | see the code |  |  |  | `leonida-gpu/draw.rs` +1 | polaris-port: whether an emulated mesh pass draws what its compute form wrote (`LEONIDA_MESH_EMU_DRAW=0`: the compute form runs, the draw is left out). |
 | `LEONIDA_MESH_EMU_INDIRECT` | see the code |  |  | yes | `leonida-gpu/draw.rs` +2 | `LEONIDA_MESH_EMU_INDIRECT=0`: indirect mesh executions of an emulated pipeline are dropped (its direct dispatches still drawn), to tell whether a GPU hang comes from them. |
 | `LEONIDA_MESH_EMU_MB` | see the code |  |  |  | `leonida-gpu/host.rs` | `LEONIDA_MESH_EMU_MB` megabytes (64 without it; 1 to 1024). |
-| `LEONIDA_MESH_EMU_PASSES` | see the code |  |  | yes | `leonida-gpu/indirect.rs` +2 | `LEONIDA_MESH_EMU_PASSES` (4 without it; 1 to [`MOST_PASSES`]). |
+| `LEONIDA_MESH_EMU_PASSES` | see the code |  |  | yes | `leonida-gpu/indirect.rs` +2 | Only with one pass an execution (`LEONIDA_MESH_EMU_PASSES=1`, the launcher's default): with more, a pass's draw must come before the next pass's groups. |
+| `LEONIDA_MESH_EMU_RUNS` | see the code |  |  |  | `leonida-gpu/indirect/mesh_emu.rs` | `LEONIDA_MESH_EMU_RUNS=0` records each execution at once, as before. |
 | `LEONIDA_MESH_EMU_TURNS` | see the code |  |  |  | `leonida-gpu/indirect/mesh_emu.rs` | `LEONIDA_MESH_EMU_TURNS=0` keeps one set, each draw putting it back at once. |
 | `LEONIDA_MESH_EMU_WAIT_ALWAYS` | off unless set and not `0` |  |  | yes | `leonida-gpu/indirect/mesh_emu.rs` | `LEONIDA_MESH_EMU_WAIT_ALWAYS=1` waits before every execution, as before. |
 | `LEONIDA_MESH_OUTPUT_STRICT` | see the code |  |  |  | `leonida-gpu/shader_cache.rs` +1 | Experiment (`LEONIDA_MESH_OUTPUT_STRICT=1`): they are refused. |

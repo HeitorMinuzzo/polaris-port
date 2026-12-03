@@ -155,6 +155,21 @@ impl TableGroup {
     }
 }
 
+/// polaris-port: an indirect execution of an emulated mesh program held for its run
+/// ([`State::flush_mesh_run`]): the title's pipeline, sample mask and graphics root arguments
+/// it was recorded with, its records (host GPU addresses), their stride and most, and the mesh
+/// test mode.
+struct HeldMesh {
+    pipeline: usize,
+    pixel_mask: Option<u32>,
+    roots: Vec<Root>,
+    args: u64,
+    count: Option<u64>,
+    stride: u32,
+    max: u32,
+    mode: u8,
+}
+
 /// A root argument as the title set it.
 #[derive(Debug, Clone, Default, PartialEq)]
 enum Root {
@@ -1106,6 +1121,9 @@ pub(crate) struct State {
     /// [`State::set_sample_mask`]), when it leaves some out: draws then take their pipeline's
     /// masked twin (`crate::pipeline::host_pipeline_masked`). `None`: every pixel.
     pixel_mask: Option<u32>,
+    /// polaris-port: indirect executions of emulated mesh programs held to be recorded phase by
+    /// phase ([`State::flush_mesh_run`]).
+    mesh_run: Vec<HeldMesh>,
     /// View heap, sampler heap.
     heaps: [usize; 2],
     graphics: Vec<Root>,
@@ -5598,12 +5616,7 @@ impl State {
             return false;
         };
         let l = &list.list;
-        // The compute form reads the draw's root arguments: the graphics side's, for this bind.
-        std::mem::swap(&mut self.compute, &mut self.graphics);
-        let bound = self.bind(list, &emu.cs, true);
-        std::mem::swap(&mut self.compute, &mut self.graphics);
-        if !bound {
-            crate::drops::note(Why::BindFailed);
+        if !self.emu_compute_bound(list, emu) {
             return false;
         }
         // (An earlier pass of the same execution left it readable.)
@@ -5614,13 +5627,40 @@ impl State {
         // SAFETY: an open list; the buffers live as long as the host.
         unsafe { l.ResourceBarrier(&barriers) };
         list.emu_owe(set, EMU_OUT);
+        self.emu_draw(list, emu, mode, *gpu, draw)
+    }
+
+    /// The compute form of an emulated mesh program bound with the draw's root arguments (the
+    /// graphics side's, for this bind). False (noted) if it could not be.
+    fn emu_compute_bound(&mut self, list: &HostList, emu: &crate::pipeline::host::Emulated) -> bool {
+        std::mem::swap(&mut self.compute, &mut self.graphics);
+        let bound = self.bind(list, &emu.cs, true);
+        std::mem::swap(&mut self.compute, &mut self.graphics);
+        if !bound {
+            crate::drops::note(Why::BindFailed);
+        }
+        bound
+    }
+
+    /// The draw of an emulated mesh program's groups from the output buffer at `gpu` (readable
+    /// by then): the graphics form bound, `draw` run (which sets the vertex shader's control
+    /// constants). False if the form could not be bound.
+    fn emu_draw(
+        &mut self,
+        list: &HostList,
+        emu: &crate::pipeline::host::Emulated,
+        mode: u8,
+        gpu: u64,
+        draw: impl FnOnce(&ID3D12GraphicsCommandList),
+    ) -> bool {
         if !self.prepare_for(list, false, true) {
             return false;
         }
+        let l = &list.list;
         self.mesh_scissor(list, true, mode);
         // SAFETY: an open list with the graphics form bound.
         unsafe {
-            l.SetGraphicsRootShaderResourceView(emu.vs_srv, *gpu);
+            l.SetGraphicsRootShaderResourceView(emu.vs_srv, gpu);
             l.IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY(4));
         }
         if emulated_draw_on() {
@@ -5629,6 +5669,166 @@ impl State {
             once!("emulated mesh draws left out, their compute forms run (LEONIDA_MESH_EMU_DRAW=0)");
         }
         self.mesh_scissor(list, false, mode);
+        true
+    }
+
+    /// polaris-port: records the indirect executions of emulated mesh programs held for a run
+    /// (`crate::indirect::mesh_emu::runs_on`), in the title's order, each with the pipeline,
+    /// sample mask and graphics root arguments it was recorded with: phase by phase when there
+    /// are two or more, else as one execution. The title's state as it is now is put back after.
+    /// Called before anything else is recorded into the list, and before it closes.
+    pub(crate) fn flush_mesh_run(&mut self, list: &HostList) {
+        if self.mesh_run.is_empty() {
+            return;
+        }
+        let run = std::mem::take(&mut self.mesh_run);
+        let now = (self.pipeline, self.pixel_mask, std::mem::take(&mut self.graphics));
+        if run.len() < 2 || !self.mesh_run_phases(list, &run) {
+            for held in &run {
+                self.take_held(held);
+                let ran = self.graphics_pipeline().and_then(|p| Some((p, p.emulated.as_deref()?))).is_some_and(|(p, emu)| {
+                    self.indirect_emulated(list, p, emu, (held.args, held.count), (held.stride, held.max), held.mode)
+                });
+                if !ran {
+                    crate::indirect::mesh_emu::RUN_DROPS.fetch_add(1, Ordering::Relaxed);
+                }
+            }
+        }
+        (self.pipeline, self.pixel_mask, self.graphics) = now;
+    }
+
+    /// The state an execution held for a run was recorded with, as the title's.
+    fn take_held(&mut self, held: &HeldMesh) {
+        self.pipeline = held.pipeline;
+        self.pixel_mask = held.pixel_mask;
+        self.graphics.clone_from(&held.roots);
+    }
+
+    /// [`State::flush_mesh_run`] phase by phase: every execution's converter (its commands at its
+    /// place in the commands buffer, its groups in its slice of the output buffer,
+    /// `mesh_emu::slices`), one barrier, every compute form, one barrier, every draw. False,
+    /// with nothing recorded, if the run cannot be laid out so (no buffers, no room, a form not
+    /// emulated): then the executions are recorded one by one.
+    fn mesh_run_phases(&mut self, list: &HostList, run: &[HeldMesh]) -> bool {
+        use crate::indirect::mesh_emu;
+        const UAV: D3D12_RESOURCE_STATES = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+        const ARGS: D3D12_RESOURCE_STATES = D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT;
+        const READ: D3D12_RESOURCE_STATES = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
+        // Each execution's bound form, as its draw finds it.
+        let mut forms = Vec::with_capacity(run.len());
+        for held in run {
+            self.take_held(held);
+            let Some(p) = self.graphics_pipeline() else {
+                return false;
+            };
+            let Some(emu) = p.emulated.as_deref() else {
+                return false;
+            };
+            forms.push((p, emu));
+        }
+        let (Some((dispatch_signature, draw_signature)), Some((root, pso))) = (mesh_emu::signatures(), mesh_emu::converter()) else {
+            return false;
+        };
+        let Some(budget) = list.budget() else {
+            return false;
+        };
+        if run.iter().any(|h| !h.args.is_multiple_of(4) || h.count.is_some_and(|c| !c.is_multiple_of(4)) || !h.stride.is_multiple_of(4)) {
+            return false;
+        }
+        let set = list.emu_next();
+        let (Some((out, gpu, size)), Some((cmds, cmds_gpu, _))) =
+            (crate::host::host().and_then(|h| h.mesh_emu_buffer(set)), crate::host::host().and_then(|h| h.mesh_emu_commands(set)))
+        else {
+            return false;
+        };
+        let wants: Vec<(u32, u32)> = forms.iter().zip(run).map(|((_, emu), h)| (emu.group_bytes, h.max)).collect();
+        let Some(slices) = mesh_emu::slices(*size, &wants) else {
+            return false;
+        };
+        let l = &list.list;
+        #[cfg(feature = "diagnostics")]
+        list.note_op(|| format!("a run of {} indirect mesh executions emulated", run.len()));
+        // The wait for earlier shader writes, once for the run: nothing between its executions
+        // writes but the run's own programs, and one that stores ends a run.
+        let wait = !(mesh_emu::waits_left_out() && self.waited_in(list));
+        mesh_emu::EXECUTIONS[0].fetch_add(run.len() as u64, Ordering::Relaxed);
+        mesh_emu::EXECUTIONS[1].fetch_add(run.len() as u64 - u64::from(wait), Ordering::Relaxed);
+        mesh_emu::RUNS.fetch_add(1, Ordering::Relaxed);
+        let place = |i: usize| i as u64 * mesh_emu::COMMANDS_BYTES;
+        // SAFETY: an open list; the converter's own root signature and pipeline; the records
+        // read through implicit promotion, as one execution reads them; the commands and output
+        // buffers live as long as the host, in unordered access (`emu_next`).
+        unsafe {
+            if wait {
+                l.ResourceBarrier(&[crate::indirect::full_wait()]);
+            }
+            l.SetComputeRootSignature(root);
+            l.SetPipelineState(pso);
+            l.SetComputeRootUnorderedAccessView(4, budget);
+            l.SetComputeRootUnorderedAccessView(5, *gpu);
+            for (i, ((held, (_, emu)), slice)) in run.iter().zip(&forms).zip(&slices).enumerate() {
+                let vertices = 3 * emu.max_primitives;
+                let constants =
+                    [held.max, held.stride, u32::from(held.count.is_some()), slice.capacity, 1, slice.table_at, vertices + 128, vertices];
+                l.SetComputeRoot32BitConstants(0, 8, constants.as_ptr().cast(), 0);
+                l.SetComputeRootShaderResourceView(1, held.args);
+                l.SetComputeRootShaderResourceView(2, held.count.unwrap_or(held.args));
+                l.SetComputeRootUnorderedAccessView(3, *cmds_gpu + place(i));
+                l.Dispatch(1, 1, 1);
+            }
+            let mut barriers = vec![crate::host::transition(cmds, UAV, ARGS), crate::host::uav_barrier(out)];
+            barriers.extend(list.emu_owed(1 - set, crate::host::EMU_OUT | crate::host::EMU_CMDS));
+            l.ResourceBarrier(&barriers);
+        }
+        list.emu_owe(set, crate::host::EMU_CMDS);
+        self.clamped();
+        // The compute forms; an execution whose form could not be bound draws nothing.
+        let mut computed = vec![false; run.len()];
+        for (i, ((held, (_, emu)), slice)) in run.iter().zip(&forms).zip(&slices).enumerate() {
+            self.take_held(held);
+            if !self.emu_compute_bound(list, emu) {
+                continue;
+            }
+            let ctrl = slice.compute_ctrl();
+            // SAFETY: an open list with the form bound; the commands are readable as arguments.
+            unsafe {
+                l.SetComputeRoot32BitConstants(emu.cs_ctrl, 4, ctrl.as_ptr().cast(), 0);
+                l.SetComputeRootUnorderedAccessView(emu.cs_uav(), *gpu);
+                l.ExecuteIndirect(dispatch_signature, 1, cmds, place(i), None, 0);
+            }
+            computed[i] = true;
+        }
+        let mut barriers = vec![crate::host::transition(out, UAV, READ)];
+        barriers.extend(list.emu_owed(1 - set, crate::host::EMU_OUT | crate::host::EMU_CMDS));
+        // SAFETY: an open list; the buffers live as long as the host.
+        unsafe { l.ResourceBarrier(&barriers) };
+        list.emu_owe(set, crate::host::EMU_OUT);
+        // The draws, in the title's order.
+        let mut stores = false;
+        for (i, ((held, (p, emu)), slice)) in run.iter().zip(&forms).zip(&slices).enumerate() {
+            self.take_held(held);
+            let ctrl = slice.draw_ctrl();
+            let drew = computed[i]
+                && self.emu_draw(list, emu, held.mode, *gpu, |l| {
+                    // SAFETY: an open list with the graphics form bound; the commands are
+                    // readable as arguments.
+                    unsafe {
+                        l.SetGraphicsRoot32BitConstants(emu.vs_ctrl(), 4, ctrl.as_ptr().cast(), 0);
+                        l.ExecuteIndirect(draw_signature, 1, cmds, place(i) + u64::from(mesh_emu::DRAWS), None, 0);
+                    }
+                });
+            if drew {
+                self.emulated_drawn(list, p, 10, held.max);
+            } else {
+                mesh_emu::RUN_DROPS.fetch_add(1, Ordering::Relaxed);
+            }
+            let writes = |h: &HostPipeline| h.stages.iter().any(|stage| stage.translated().writes);
+            stores |= writes(&emu.cs) || writes(p);
+        }
+        if !mesh_emu::turns() {
+            list.emu_pay(set, crate::host::EMU_OUT | crate::host::EMU_CMDS);
+        }
+        self.waited = !stores;
         true
     }
 
@@ -7064,12 +7264,34 @@ impl State {
                 s.refresh(list, *at, 4);
             }
             let count_gpu = counter.as_ref().map(|(s, at)| s.gpu(*at));
+            // Held for a run, if one can be: recorded with the next ones, at the latest before
+            // the title's next other call (`crate::list`'s `with_state`) or the list's close.
+            if crate::indirect::mesh_emu::runs_on() {
+                self.mesh_run.push(HeldMesh {
+                    pipeline: self.pipeline,
+                    pixel_mask: self.pixel_mask,
+                    roots: self.graphics.clone(),
+                    args: args.gpu(arguments),
+                    count: count_gpu,
+                    stride,
+                    max,
+                    mode,
+                });
+                // A program that stores may write what the next one reads: the run ends with it.
+                let stores = |h: &HostPipeline| h.stages.iter().any(|stage| stage.translated().writes);
+                if self.mesh_run.len() >= crate::indirect::mesh_emu::RUN_MOST || stores(&emu.cs) || stores(p) {
+                    self.flush_mesh_run(list);
+                }
+                return true;
+            }
             let ran = self.indirect_emulated(list, p, emu, (args.gpu(arguments), count_gpu), (stride, max), mode);
             if !ran {
                 why("emulated mesh execution not run");
             }
             return ran;
         }
+        // Anything else recorded comes after the held executions.
+        self.flush_mesh_run(list);
         // Renderer port 1: arguments (or their count) in the title's memory
         // read in place ([`in_place_order`]): clamped alone, right before their
         // execution, never ahead in a batch or window.

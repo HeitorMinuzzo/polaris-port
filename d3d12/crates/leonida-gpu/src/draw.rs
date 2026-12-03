@@ -6956,9 +6956,21 @@ impl State {
             return false;
         }
         // polaris-port: an emulated mesh pipeline reads the title's records itself, no clamp.
+        // Its passes bind the pipeline a draw binds (`graphics_pipeline`: the one for the bound
+        // formats, or the masked twin), each with a root signature of its own: the command
+        // signatures that set root constants must be that one's, not the plain pipeline's. With
+        // the plain one's under a twin's root signature (D3D12 leaves that undefined) an RX 580
+        // hung at the first world frame, where the masked twins are first made.
         if kind == MESH
-            && let Some(emu) = p.emulated.as_deref()
+            && p.emulated.is_some()
         {
+            let bound = self.graphics_pipeline().unwrap_or(p);
+            let Some(emu) = bound.emulated.as_deref() else {
+                once!("an indirect mesh execution whose bound pipeline form is not emulated: dropped");
+                why("the bound form of an emulated mesh pipeline is not emulated");
+                return false;
+            };
+            let p = bound;
             if !emulated_indirect_on() {
                 crate::drops::note(Why::SkipList);
                 why("indirect emulated mesh executions are switched off (LEONIDA_MESH_EMU_INDIRECT=0)");

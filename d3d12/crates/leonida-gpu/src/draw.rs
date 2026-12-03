@@ -5449,6 +5449,11 @@ impl State {
         let Some((cmds, cmds_gpu, cmds_size)) = crate::host::host().and_then(|h| h.mesh_emu_commands()) else {
             return false;
         };
+        // The list's budget, charged as the clamp's records charge it (`mesh_emu`).
+        let Some(budget) = list.budget() else {
+            once!("an indirect mesh execution of an emulated pipeline without the list's budget: dropped");
+            return false;
+        };
         if !args.is_multiple_of(4) || count.is_some_and(|c| !c.is_multiple_of(4)) || !stride.is_multiple_of(4) {
             once!("an indirect mesh execution of an emulated pipeline with unaligned records: dropped");
             return false;
@@ -5460,7 +5465,8 @@ impl State {
         #[cfg(feature = "diagnostics")]
         list.note_op(|| self.op_text(format!("indirect mesh max {max} emulated, {passes} passes"), false));
         let l = &list.list;
-        let constants = [max, stride, u32::from(count.is_some()), capacity, 3 * emu.max_primitives, passes, draw_at, 0];
+        let vertices = 3 * emu.max_primitives;
+        let constants = [max, stride, u32::from(count.is_some()), capacity, vertices, passes, draw_at, vertices + 128];
         // SAFETY: an open list; the converter's own root signature and pipeline; the title's
         // records and count read through implicit promotion from the common state, as the clamp
         // reads them; the commands buffer lives as long as the host.
@@ -5471,6 +5477,7 @@ impl State {
             l.SetComputeRootShaderResourceView(1, args);
             l.SetComputeRootShaderResourceView(2, count.unwrap_or(args));
             l.SetComputeRootUnorderedAccessView(3, *cmds_gpu);
+            l.SetComputeRootUnorderedAccessView(4, budget);
             l.Dispatch(1, 1, 1);
             l.ResourceBarrier(&[crate::host::transition(cmds, UAV, ARGS)]);
         }

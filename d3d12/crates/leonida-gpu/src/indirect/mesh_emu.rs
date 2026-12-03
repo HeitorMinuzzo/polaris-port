@@ -13,6 +13,14 @@
 //! The commands buffer: the passes' counts from byte 0 ([`HEADER`] bytes), then each pass's room
 //! for `records` compute commands ([`COMPUTE`] bytes each), then the same for draw commands
 //! ([`DRAW`] bytes each). It rests in the unordered access state.
+//!
+//! Each record charges the list's budget as the clamp's records do (`crate::indirect`'s
+//! `budget`, 2^27 a list): its groups times the threads and vertices a group costs. A record that
+//! does not fit runs empty. Without it a record the title did not fill (a few thousand groups of
+//! garbage, under the 65,535 that mark an unfilled slot) ran whole: on an RX 580 the GPU hung at
+//! the first world frame in four runs of four, and never with these executions switched off
+//! (`LEONIDA_MESH_EMU_INDIRECT=0`). The records asked for are noted in the budget buffer's words
+//! as the clamp's mesh records are (the log's "indirect mesh dispatches" line).
 
 use windows::Win32::Graphics::Direct3D12::*;
 
@@ -26,7 +34,7 @@ pub(crate) const COMPUTE: u32 = 28;
 pub(crate) const DRAW: u32 = 32;
 
 pub(crate) const SOURCE: &str = r#"
-#define RS "RootConstants(num32BitConstants=8, b0), SRV(t0), SRV(t1), UAV(u0)"
+#define RS "RootConstants(num32BitConstants=8, b0), SRV(t0), SRV(t1), UAV(u0), UAV(u1)"
 cbuffer Ask : register(b0) {
     // The records the title asks for at most: each pass's room for commands.
     uint records;
@@ -39,12 +47,18 @@ cbuffer Ask : register(b0) {
     uint passes;
     // Where the draw commands begin.
     uint draw_at;
-    uint unused;
+    // What a group charges the budget: its threads and vertices.
+    uint group_cost;
 };
 ByteAddressBuffer args : register(t0);
 ByteAddressBuffer count_buf : register(t1);
 RWByteAddressBuffer cmds : register(u0);
+// The list's work so far, shared with the clamp (`crate::indirect`): past BUDGET, records run
+// empty. Words 1 and 2: the largest group count asked for and the groups asked in all; word 3
+// the records that ran empty for want of budget.
+RWByteAddressBuffer budget : register(u1);
 static const uint HEADER = 64;
+static const uint BUDGET = 1u << 27;
 [RootSignature(RS)]
 [numthreads(1, 1, 1)]
 void main() {
@@ -57,11 +71,35 @@ void main() {
     }
     uint room = passes * capacity;
     uint start = 0;
+    uint largest = 0;
+    uint asked = 0;
+    uint refused = 0;
     for (uint i = 0; i < n && start < room; i++) {
         // The console reads X alone; a record over the most a dispatch runs is a slot the
         // title has not filled (as the clamp has it).
         uint x = args.Load(i * stride);
         if (x == 0 || x > 65535u) {
+            continue;
+        }
+        largest = max(largest, x);
+        asked += x;
+        // The record's charge, whole or not at all (x * group_cost fits: 65,535 x < 2^16).
+        uint c = x * group_cost;
+        uint before;
+        budget.InterlockedOr(0, 0, before);
+        bool fits = false;
+        [allow_uav_condition]
+        while (before < BUDGET && BUDGET - before >= c) {
+            uint prev;
+            budget.InterlockedCompareExchange(0, before, before + c, prev);
+            if (prev == before) {
+                fits = true;
+                break;
+            }
+            before = prev;
+        }
+        if (!fits) {
+            refused += 1;
             continue;
         }
         uint end = min(start + x, room);
@@ -79,6 +117,12 @@ void main() {
             cmds.Store(q * 4, k + 1);
         }
         start = end;
+    }
+    uint was;
+    budget.InterlockedMax(4, largest, was);
+    budget.InterlockedAdd(8, asked, was);
+    if (refused > 0) {
+        budget.InterlockedAdd(12, refused, was);
     }
 }
 "#;

@@ -18,6 +18,15 @@
 //!
 //! Ported from XCL's `ram_budget.rs` (https://github.com/xcl-dev/xcl,
 //! GPL-3.0-or-later), with the reserve's default scaled to the PC's RAM.
+//!
+//! `LEONIDA_WORKING_SET_MB=<MB>`: a soft minimum of the working set. Windows
+//! trims the other processes' working sets first when RAM is short, and ours
+//! below it only when there is nothing else to take. Only a soft one: a hard
+//! minimum of 10 GB on a 16 GB PC took free RAM down to 0.1 GB while loading
+//! and the driver removed the card. With a maximum (`LEONIDA_RAM_MB`) it stays
+//! 256 MB under it. After oliedevofc/WelcomeToVice `VICTORY_WORKING_SET_MB`
+//! with `VICTORY_WORKING_SET_SOFT=1` (GPL-3.0-or-later), measured there on a
+//! 16 GB PC; not measured here.
 
 const MB: u64 = 1 << 20;
 /// No budget under this: the title's own threads' pages alone are more.
@@ -26,6 +35,26 @@ const LEAST: u64 = 4096 * MB;
 /// out are available only once they are written out, and the next step
 /// would take them out again.
 const STEP: u64 = 512 * MB;
+/// The soft minimum the working set is given when nothing asks for one.
+const PLAIN_MIN: u64 = 64 * MB;
+
+/// The soft minimum of the working set (`LEONIDA_WORKING_SET_MB`), in bytes.
+static SOFT_MIN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(PLAIN_MIN);
+
+fn soft_min_of(value: Option<&str>) -> Option<u64> {
+    value?
+        .trim()
+        .parse::<u64>()
+        .ok()
+        .filter(|&mb| mb > 0)
+        .and_then(|mb| mb.checked_mul(MB))
+}
+
+/// The minimum to ask for beside the maximum `max` (None: none): `min`, kept
+/// 256 MB under a maximum, and never under [`PLAIN_MIN`].
+fn min_beside(min: u64, max: Option<u64>) -> u64 {
+    max.map_or(min, |m| min.min(m.saturating_sub(256 * MB))).max(PLAIN_MIN)
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Setting {
@@ -111,6 +140,8 @@ mod os {
     /// The hard maximum of the working set is `max` (None: none). False if
     /// Windows refuses.
     pub(super) fn set_max(max: Option<u64>) -> bool {
+        let min = super::min_beside(super::SOFT_MIN.load(std::sync::atomic::Ordering::Relaxed), max);
+        let min = usize::try_from(min).unwrap_or(usize::MAX >> 2);
         let (bytes, flags) = match max {
             Some(m) => (
                 usize::try_from(m).unwrap_or(usize::MAX >> 1),
@@ -124,7 +155,7 @@ mod os {
         // (the minimum is not a hard one: a number below the maximum)
         // SAFETY: the pseudo handle of this process; sizes only.
         unsafe {
-            SetProcessWorkingSetSizeEx(GetCurrentProcess(), 64 << 20, bytes.max(128 << 20), flags)
+            SetProcessWorkingSetSizeEx(GetCurrentProcess(), min, bytes.max(min.saturating_add(128 << 20)), flags)
                 != 0
         }
     }
@@ -135,7 +166,19 @@ mod os {
 pub fn start() {
     let ram = std::env::var("LEONIDA_RAM_MB").ok();
     let free = std::env::var("LEONIDA_RAM_FREE_MB").ok();
-    let Some(setting) = setting_of(ram.as_deref(), free.as_deref(), os::memory().1) else {
+    let soft = soft_min_of(std::env::var("LEONIDA_WORKING_SET_MB").ok().as_deref());
+    let setting = setting_of(ram.as_deref(), free.as_deref(), os::memory().1);
+    if let Some(min) = soft {
+        SOFT_MIN.store(min, std::sync::atomic::Ordering::Relaxed);
+        // Without a maximum the minimum is set here; with one, beside it.
+        let ok = setting.is_some() || os::set_max(None);
+        tracing::info!(
+            "RAM: a soft working set minimum of {} MB (LEONIDA_WORKING_SET_MB){}",
+            min / MB,
+            if ok { "" } else { " (Windows refused)" }
+        );
+    }
+    let Some(setting) = setting else {
         return;
     };
     match setting {
@@ -220,6 +263,20 @@ mod tests {
         assert_eq!(setting_of(Some("100"), None, PC), Some(Setting::Fixed(LEAST)), "not under the least");
         assert_eq!(setting_of(Some("auto"), None, PC), Some(Setting::Auto(2048 * MB)));
         assert_eq!(setting_of(Some("AUTO"), Some("3000"), PC), Some(Setting::Auto(3000 * MB)));
+    }
+
+    #[test]
+    fn the_soft_minimum_is_a_number_of_megabytes_and_stays_under_a_maximum() {
+        assert_eq!(soft_min_of(None), None);
+        assert_eq!(soft_min_of(Some("0")), None);
+        assert_eq!(soft_min_of(Some("lots")), None);
+        assert_eq!(soft_min_of(Some(" 6000 ")), Some(6000 * MB));
+        assert_eq!(soft_min_of(Some("17592186044416")), None);
+        assert_eq!(min_beside(6000 * MB, None), 6000 * MB);
+        assert_eq!(min_beside(6000 * MB, Some(10000 * MB)), 6000 * MB);
+        assert_eq!(min_beside(6000 * MB, Some(LEAST)), LEAST - 256 * MB, "under the maximum");
+        assert_eq!(min_beside(PLAIN_MIN, Some(LEAST)), PLAIN_MIN);
+        assert_eq!(min_beside(6000 * MB, Some(0)), PLAIN_MIN, "never under the plain one");
     }
 
     #[test]

@@ -2679,6 +2679,19 @@ impl<T> Spare<T> {
         self.kept.push((thing, size));
         gone
     }
+
+    /// Lets go of the things kept longest until at most `floor` bytes are kept; what comes back,
+    /// with its size, is to be freed.
+    fn trim_to(&mut self, floor: u64) -> Vec<(T, u64)> {
+        let (mut over, mut n) = (self.bytes.saturating_sub(floor), 0);
+        while over > 0 && n < self.kept.len() {
+            over = over.saturating_sub(self.kept[n].1);
+            n += 1;
+        }
+        let gone: Vec<(T, u64)> = self.kept.drain(..n).collect();
+        self.bytes -= gone.iter().map(|(_, s)| *s).sum::<u64>();
+        gone
+    }
 }
 
 /// Scratch chunks no list holds.
@@ -3304,15 +3317,38 @@ fn give_chunks(chunks: Vec<(Chunk, u64)>) {
     drop(freed);
 }
 
-/// Drops spare scratch chunks kept idle when host memory is pressured.
+/// `LEONIDA_SCRATCH_FLOOR=1`: what a trim of the idle scratch chunks ([`trim_spare_chunks`])
+/// keeps, the last `LEONIDA_SCRATCH_FLOOR_MB` (64 unless given) given back. The trim comes once a
+/// second while the system is short of memory, and on a PC of 16 GB that is always in the world:
+/// every chunk kept was let go, and the next lists made theirs anew, 37 upload buffers a second,
+/// 1.6 GB a minute, standing still (measured in oliedevofc/WelcomeToVice, `VICTORY_SCRATCH_FLOOR`,
+/// GPL-3.0-or-later; not measured here). Off: all of them go, as before.
+fn scratch_floor() -> u64 {
+    static FLOOR: OnceLock<u64> = OnceLock::new();
+    *FLOOR.get_or_init(|| {
+        if !std::env::var_os("LEONIDA_SCRATCH_FLOOR").is_some_and(|v| v == "1") {
+            return 0;
+        }
+        let mb = std::env::var("LEONIDA_SCRATCH_FLOOR_MB")
+            .ok()
+            .and_then(|v| v.trim().parse::<u64>().ok())
+            .unwrap_or(64);
+        let floor = mb.saturating_mul(1 << 20);
+        tracing::info!(mb, "idle scratch chunks kept through a trim (LEONIDA_SCRATCH_FLOOR)");
+        floor
+    })
+}
+
+/// Drops spare scratch chunks kept idle when host memory is pressured: all but the last
+/// [`scratch_floor`] bytes given back.
 fn trim_spare_chunks() {
+    let floor = scratch_floor();
     let freed: Vec<(Chunk, u64)> = {
         let mut spare = SPARE.lock().unwrap_or_else(|e| e.into_inner());
-        if spare.kept.is_empty() {
+        if spare.kept.is_empty() || spare.bytes <= floor {
             return;
         }
-        spare.bytes = 0;
-        std::mem::take(&mut spare.kept)
+        spare.trim_to(floor)
     };
     let count = freed.len() as u64;
     let bytes: u64 = freed.iter().map(|(_, s)| *s).sum();
@@ -15015,6 +15051,23 @@ mod spare {
         assert_eq!(spare.take(4), Some(1));
         assert_eq!(spare.take(4), None);
         assert_eq!(spare.take(1), Some(2));
+        assert_eq!(spare.bytes, 0);
+        assert!(spare.kept.is_empty());
+    }
+
+    /// A trim lets go of the things kept longest until the floor is reached, and of all of them
+    /// with a floor of nothing.
+    #[test]
+    fn a_trim_keeps_the_last_given_down_to_the_floor() {
+        let mut spare: Spare<u32> = Spare::new();
+        for (thing, size) in [(1, 4), (2, 2), (3, 4), (4, 1)] {
+            assert_eq!(spare.give(thing, size, 100), None);
+        }
+        assert!(spare.trim_to(20).is_empty(), "under the floor already");
+        assert_eq!(spare.trim_to(5), vec![(1, 4), (2, 2)]);
+        assert_eq!(spare.bytes, 5);
+        assert_eq!(spare.take(4), Some(3));
+        assert_eq!(spare.trim_to(0), vec![(4, 1)]);
         assert_eq!(spare.bytes, 0);
         assert!(spare.kept.is_empty());
     }

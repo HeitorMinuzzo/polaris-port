@@ -6,7 +6,7 @@ It says which names exist and what the code's own comments say of them. It is **
 settings and says nothing of what a switch gains: for that read [findings.md](findings.md) first,
 and [how to measure frame rates](../../docs/measuring_fps.md) before trying one.
 
-699 names; 659 have a sentence of a comment below, the others no comment or only a bare list.
+702 names; 662 have a sentence of a comment below, the others no comment or only a bare list.
 
 - **Kind**: how the code reads it, where that can be told. "see the code" is a number, a path, a list or a
   switch read some other way; its default is not given here.
@@ -501,6 +501,8 @@ and [how to measure frame rates](../../docs/measuring_fps.md) before trying one.
 | `LEONIDA_SAMPLE_MASK` | see the code |  |  |  | `leonida-gpu/list.rs` +1 | `LEONIDA_SAMPLE_MASK=0`: ignored, as before. |
 | `LEONIDA_SCISSOR_TEST` | see the code |  |  |  | `leonida-gpu/draw.rs` | An experiment on the title's scissor rectangles (`LEONIDA_SCISSOR_TEST=full`): they are all widened to the whole target. |
 | `LEONIDA_SCRATCH_CARD` | see the code | yes |  | yes | `leonida-gpu/host.rs` | ... card's memory, at most [`spare_card_most`] of them idle), `LEONIDA_SCRATCH_CARD=1` or `0` either way, `LEONIDA_AB` by turns ([`scratch_card_chosen`]).... |
+| `LEONIDA_SCRATCH_FLOOR` | see the code |  |  |  | `leonida-gpu/host.rs` +1 | `LEONIDA_SCRATCH_FLOOR=1`: what a trim of the idle scratch chunks ([`trim_spare_chunks`]) keeps, the last `LEONIDA_SCRATCH_FLOOR_MB` (64 unless given) given back. |
+| `LEONIDA_SCRATCH_FLOOR_MB` | see the code |  |  |  | `leonida-gpu/host.rs` | `LEONIDA_SCRATCH_FLOOR=1`: what a trim of the idle scratch chunks ([`trim_spare_chunks`]) keeps, the last `LEONIDA_SCRATCH_FLOOR_MB` (64 unless given) given back. |
 | `LEONIDA_SCRATCH_POOL` | see the code |  |  |  | `leonida-gpu/host.rs` +1 | `LEONIDA_SCRATCH_POOL=0`: chunks of 4 MiB kept by their list, as before. |
 | `LEONIDA_SCREEN_WAIT_MS` | see the code |  |  |  | `leonida-gpu/pipeline/make.rs` | As [`wait_budget`], for passes over the screen (`LEONIDA_SCREEN_WAIT_MS`, 10 s; 0: like the others). |
 | `LEONIDA_SECTION_MB` | see the code |  | yes | yes | `leonida-gpu/inplace.rs` +2 | `LEONIDA_SECTION_MB=&lt;MiB&gt;` makes an allocation of sections of that many MiB at most (unset, 0 or not a number: all its pages in one section, as before). |
@@ -686,6 +688,7 @@ and [how to measure frame rates](../../docs/measuring_fps.md) before trying one.
 | `LEONIDA_STREAM_PRIORITY` | see the code |  |  |  | `leonida-hle/modules/xmem.rs` | Called where that thread maps and submits: lifts a thread that is below normal to above it (`LEONIDA_STREAM_PRIORITY=0`: left as the title set it). |
 | `LEONIDA_TITLE_HIGHEST` | see the code |  |  |  | `leonida-hle/modules/kernel.rs` +1 | `LEONIDA_TITLE_HIGHEST=&lt;-2..1&gt;`: the priority the title's "highest" threads run at (unset: as the title sets them). |
 | `LEONIDA_WINDOW_MAX` | see the code |  |  |  | `leonida-hle/modules/lifecycle.rs` | `LEONIDA_WINDOW_MAX=WIDTHxHEIGHT` applies a smaller limit without changing the title's render targets. |
+| `LEONIDA_WORKING_SET_MB` | see the code |  |  |  | `leonida-hle/ram_budget.rs` +1 | `LEONIDA_WORKING_SET_MB=&lt;MB&gt;`: a soft minimum of the working set. |
 | `LEONIDA_XMA_DUMP` | see the code |  |  |  | `leonida-hle/modules/audio.rs` | `LEONIDA_XMA_DUMP=&lt;dir&gt;`: saves the context words (`&lt;n&gt;-&lt;index&gt;.ctx`) and input buffer 0 (`.xma`) of the first 32 voices enabled, to test the decoder on a title's streams outside the title. |
 
 ## leonida-loader

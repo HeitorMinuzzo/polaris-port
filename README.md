@@ -31,7 +31,30 @@ Tested on one PC: Radeon RX 580 8 GB, Core i5-9400F, 16 GB of RAM, Windows 11.
 | 5. Everything drawn, at a playable frame rate | **In progress** (see below) |
 
 What a run on the RX 580 looks like now (2026-12-03): the world is drawn at **about 4 frames a second** (a frame
-takes 230-240 ms standing still), with `Teste-Wave32.cmd`. What is still open:
+takes 230-240 ms standing still), with `Teste-Wave32.cmd`. How fast depends a lot on where the camera is:
+
+| Place (same settings, `-ScratchFloor -Wave32Shared`) | Draws a frame | A frame | Frames a second |
+|---|---|---|---|
+| Standing in a cell, looking at the table and the windows | ~5,000 | ~305 ms | ~3.3 |
+| The same cell, fog and `spsetup` left out (the new default) | ~5,000 | ~282 ms | ~3.5 |
+| Walking through the prison | 3,800-4,200 | 145-240 ms | 4-7 |
+
+Measured the same day:
+
+- **Fog and the screen probes' main ray setup are now left out by default** (`-Skip` default
+  `bvhskin,killfx,fog,spsetup`). In one run (A/B, 10 s turns) the four phases standing in the cell took 307 ms with
+  both, 294 ms without the probe setup, 296 ms without fog and 282 ms without both (-8%; an earlier run of the same
+  test: -14%). Pictures taken in each phase show the same room: the light, lamps and reflections do not change; only
+  the haze over the view through the windows goes. `-Skip bvhskin,killfx` brings clouds and fog back.
+- **Playing over a remote desktop did not change the frame rate**: standing in the same cell gave ~306 ms a frame
+  remotely and ~305 ms at the PC.
+- **FSR 3 frame generation is not worth it on this card yet.** It runs (`LEONIDA_FSR_FRAMEGEN=1` with `-Fsr`, AMD's
+  signed DLLs), but it needs the title's FidelityFX path, which renders at 1280x720 without `-Lowest`: the real frame
+  rate fell to 2-2.5 a second (up to 7,000-8,000 draws a frame), about 4-5 shown, and controls answer at the real
+  rate plus the frame held back. It makes sense from about 25-30 real frames a second. The title takes only 720 lines
+  there (`-FsrFrom 720`): 540 ended it with a division by zero.
+
+What is still open:
 
 - **The anti-aliasing (TAA) resolve** and three other compute shaders are written for groups of several 32-lane
   console waves. On a 64-lane card they only run with a test switch (`-Wave32Shared`) that puts two console waves in

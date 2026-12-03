@@ -1,0 +1,21 @@
+# Launchers for the RX 580 (polaris-port)
+
+Atalhos para `scripts\play-polaris.ps1`. Na primeira vez cada um pergunta onde está o executável da **sua** cópia do
+jogo e guarda o caminho em `game-path.txt`, nesta pasta (ignorado pelo git: nunca vai para o repositório).
+Opções extras vão depois do nome, por exemplo `Jogar.cmd -Log -ScratchFloor -NoBvhBuild`
+(as opções estão no começo de `play-polaris.ps1`).
+
+| Arquivo | O que faz |
+|---|---|
+| `Jogar.cmd` | Abre o jogo com os ajustes da RX 580 |
+| `Jogar-RamAuto.cmd` | O mesmo, com o limite de RAM automático (`-Ram auto`). Numa RX 580 a GPU travou duas vezes logo depois de ele apertar o jogo a 4 GB: compare com `Jogar.cmd` |
+| `Precompilar.cmd` | Traduz os shaders e prepara as pipelines, sem abrir o jogo |
+| `Diagnostico.cmd` | Com log e breadcrumbs do DRED (`-Dred light`): diz em que lista e comando a GPU parou |
+| `Diagnostico-Completo.cmd` | DRED completo (`-Dred full`): mais lento e usa muita RAM, mas nomeia o comando exato |
+| `Teste-SemIndireto.cmd` | Emulação de mesh ligada, sem as execuções indiretas dela (teste de travamento) |
+| `Teste-SemMesh.cmd` | Emulação de mesh desligada (teste de travamento; falta geometria) |
+| `pagefile-late.ps1` | Ativa um arquivo de paginação num segundo disco que o Windows não cria no boot (veja o começo do arquivo) |
+
+Antes de jogar numa placa lenta como a RX 580, aumente o tempo limite da GPU do Windows (`TdrDelay` e `TdrDdiDelay`,
+em `HKLM\SYSTEM\CurrentControlSet\Control\GraphicsDrivers`, 60 s): os primeiros quadros do mundo levam segundos
+cada, e com os 2 s padrão o Windows reinicia a placa. E deixe RAM + arquivo de paginação somando 40 GB ou mais.

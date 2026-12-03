@@ -52,6 +52,10 @@
 # -NoBvhBuild     LEONIDA_SKIP_BVH_BUILD=1: the title's own BVH builder (XboxBvhBuilder compute) is left out; with
 #                 LEONIDA_BVH_MISS=1 (this tree's default without hardware rays) every ray misses and nothing reads
 #                 what it builds. The GPU hung on an RX 580 right after it first ran, three runs of three. A test.
+# -Dred          device-removed data for a GPU hang: 'light' (breadcrumbs: which list and command the card stopped at),
+#                 'full' (markers with a text per command: slower, and it uses much RAM), 'off' (default).
+# -NoMeshEmulation  LEONIDA_MESH_EMULATE=0: the title's mesh draws are not drawn (a test: missing geometry expected).
+# -NoEmuIndirect  LEONIDA_MESH_EMU_INDIRECT=0: the emulated mesh pipelines' indirect executions are dropped (a test).
 # All of it is a starting point, not a measurement on an RX 580: compare with the F3 panel.
 param(
     [string]$Skip = 'bvhskin,killfx',
@@ -61,6 +65,9 @@ param(
     [ValidateRange(0, 65536)][int]$WorkingSetMB = 0,
     [switch]$ScratchFloor,
     [switch]$NoBvhBuild,
+    [ValidateSet('off', 'light', 'full')][string]$Dred = 'off',
+    [switch]$NoMeshEmulation,
+    [switch]$NoEmuIndirect,
     [switch]$NoWaterLight,
     [switch]$StreamBound,
     [ValidateSet('1080', '720', '540', '480')][string]$Lowest = '540',
@@ -83,6 +90,9 @@ if ($Ram -ne 'off') { $weak.LEONIDA_RAM_MB = $Ram }
 if ($WorkingSetMB -gt 0) { $weak.LEONIDA_WORKING_SET_MB = "$WorkingSetMB" }
 if ($ScratchFloor) { $weak.LEONIDA_SCRATCH_FLOOR = '1' }
 if ($NoBvhBuild) { $weak.LEONIDA_SKIP_BVH_BUILD = '1' }
+if ($Dred -ne 'off') { $weak.LEONIDA_D3D12_DRED = @{ light = 'light'; full = '1' }[$Dred] }
+if ($NoMeshEmulation) { $weak.LEONIDA_MESH_EMULATE = '0' }
+if ($NoEmuIndirect) { $weak.LEONIDA_MESH_EMU_INDIRECT = '0' }
 if ($Skip -eq 'balanced') { $Skip = 'bvhskin,killfx,fog,fogvol,cloudbake,farshadow,bloodcut,blooddecal,ptfxhit' }
 if ($Skip -and $Skip -ne 'none') {
     $files = foreach ($group in $Skip -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ }) {

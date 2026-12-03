@@ -1868,4 +1868,15 @@ RX 580 8 GB (Adrenalin, Windows 11), i5-9400F, 16 GB; `scripts/rx580` launchers 
   pass is one dispatch and one draw without constants, the compute form finds its group in a table the converter
   writes, and the converter is 64 threads with one add to the budget for 64 records: 15.8 us for one record (42
   before), 16.8 with a count of 4 (54), 26.6 with a count of 64 (185). Of the 15.8, the converter with its barriers
-  is 6.5 and the dispatch and draw 8.8. Not measured yet: the frame in the game with it.
+  is 6.5 and the dispatch and draw 8.8.
+- **In the game.** A timing run with it, standing (camera turned another way than before, so not the same
+  draws): an indirect execution cost 26 to 42 us of the card (74 to 83 before), 32 to 129 ms a frame in all
+  (210 to 308), the commands together 208 to 230 ms a frame (325 to 436). A plain run in that place showed no
+  frame rate gained that could be told from the scene (280 to 390 ms frames, 3,800 to 6,200 draws): the timing run
+  times each list alone, so what it leaves out is the waits between commands, and the card stays busy with them.
+  Each execution waited for every earlier shader write first (some 3,000 a frame); it now does only where its
+  list has written since the last such wait (`LEONIDA_MESH_EMU_WAIT_ALWAYS=1`: before each, as before), and the
+  output buffer's and the commands' last transitions are one barrier. Not measured yet.
+- The timing runs ended in a panic in `shadow.rs` writing back what shaders wrote (a slice of length 0): the
+  write back compared with title memory rebuilt from a mask that `back_piece` no longer fills. It keeps the bytes
+  as read now.

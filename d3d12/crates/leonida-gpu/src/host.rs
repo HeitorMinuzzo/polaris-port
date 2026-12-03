@@ -13576,6 +13576,7 @@ impl Meter {
         tracing::info!(
             "indirect mesh dispatches: the largest group count asked for {mesh_largest} (run: at most 65535), {mesh_groups:.0} groups asked per frame; {refused:.2} indirect records a frame ran empty for want of their list's budget (2^27), the largest cost of one {biggest} (0: under 2^22)"
         );
+        crate::indirect::mesh_emu::line(frames);
         let wide = WIDE_NOTES[0].swap(0, Ordering::Relaxed);
         let wide_cut = WIDE_NOTES[1].swap(0, Ordering::Relaxed) as f64 / frames;
         if wide > 0 {

@@ -231,6 +231,34 @@ pub(crate) fn signatures_for(device: &ID3D12Device) -> windows::core::Result<(ID
     Ok((make(D3D12_INDIRECT_ARGUMENT_TYPE_DISPATCH)?, make(D3D12_INDIRECT_ARGUMENT_TYPE_DRAW)?))
 }
 
+/// Since the last frame-rate line: indirect executions of emulated mesh pipelines, and those
+/// that went without a wait for every shader write of their own ([`waits_left_out`]).
+pub(crate) static EXECUTIONS: [std::sync::atomic::AtomicU64; 2] = [const { std::sync::atomic::AtomicU64::new(0) }; 2];
+
+/// Whether an execution leaves out its wait for every earlier shader write where its host list
+/// has had one and nothing recorded since can write (`crate::draw`'s `waited`: no compute
+/// pipeline bound, no pipeline that stores, no clamp, no copy, the same host list). On by
+/// default; `LEONIDA_MESH_EMU_WAIT_ALWAYS=1` waits before every execution, as before. Each
+/// wait is the card finishing all it was given: some 3,000 a frame on an RX 580 in the world,
+/// most of them between the executions of one pass of mesh draws, after the title's own wait.
+pub(crate) fn waits_left_out() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| !crate::switch::on("LEONIDA_MESH_EMU_WAIT_ALWAYS"))
+}
+
+/// For the frame-rate line: the executions and the waits they left out.
+pub(crate) fn line(frames: f64) {
+    use std::sync::atomic::Ordering::Relaxed;
+    let [all, left] = [0, 1].map(|i| EXECUTIONS[i].swap(0, Relaxed) as f64 / frames);
+    if all > 0.0 {
+        tracing::info!(
+            "indirect executions of emulated mesh pipelines per frame: {all:.0}, {left:.0} of them without a wait for every shader write of their own \
+             (LEONIDA_MESH_EMU_WAIT_ALWAYS={})",
+            u8::from(!waits_left_out())
+        );
+    }
+}
+
 /// `LEONIDA_MESH_EMU_PASSES` (4 without it; 1 to [`MOST_PASSES`]).
 fn most_passes() -> u32 {
     static MOST: std::sync::OnceLock<u32> = std::sync::OnceLock::new();

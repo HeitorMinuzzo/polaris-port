@@ -5392,6 +5392,7 @@ impl State {
                 list,
                 emu,
                 mode,
+                None,
                 |l| {
                     let ctrl = [done, 0, capacity, 0];
                     // SAFETY: an open list with the compute form bound; the buffer lives as long
@@ -5474,13 +5475,22 @@ impl State {
         // records and count read through implicit promotion from the common state, as the clamp
         // reads them; the commands and output buffers live as long as the host, in the
         // unordered access state.
+        // A wait for every earlier shader write first, as a clamp pass begins
+        // (`crate::indirect::full_wait`): the title's culling passes write these records (and
+        // what the mesh program reads by them) right before, and the converter read them while
+        // those passes still ran. Left out where the list has had one and nothing since can
+        // write (`mesh_emu::waits_left_out`); what our own passes write is ordered by their
+        // transitions (the output buffer back to unordered access after each draw, the
+        // commands after each execution).
+        let wait = !(mesh_emu::waits_left_out() && self.waited_in(list));
+        mesh_emu::EXECUTIONS[0].fetch_add(1, Ordering::Relaxed);
+        if !wait {
+            mesh_emu::EXECUTIONS[1].fetch_add(1, Ordering::Relaxed);
+        }
         unsafe {
-            // A wait for every earlier shader write first, as a clamp pass begins
-            // (`crate::indirect::full_wait`): the title's culling passes write these records (and
-            // what the mesh program reads by them) right before, and the converter read them
-            // while those passes still ran. It also orders the table's writes after the last
-            // draw's reads of the output buffer.
-            l.ResourceBarrier(&[crate::indirect::full_wait()]);
+            if wait {
+                l.ResourceBarrier(&[crate::indirect::full_wait()]);
+            }
             l.SetComputeRootSignature(root);
             l.SetPipelineState(pso);
             l.SetComputeRoot32BitConstants(0, 8, constants.as_ptr().cast(), 0);
@@ -5497,6 +5507,8 @@ impl State {
         // (the converter set a root signature and a pipeline of its own)
         self.clamped();
         let mut ran = true;
+        // The commands go back to unordered access with the output buffer after the last pass.
+        let back = crate::host::transition(cmds, ARGS, UAV);
         for pass in 0..passes {
             let at = u64::from(pass * mesh_emu::COMMAND);
             let table = mesh_emu::table_of(table_at, capacity, pass);
@@ -5504,6 +5516,7 @@ impl State {
                 list,
                 emu,
                 mode,
+                (pass + 1 == passes).then_some(&back),
                 // SAFETY (both): an open list with the form bound; the commands buffer is readable
                 // as arguments and lives as long as the host, as does the output buffer.
                 |l| unsafe {
@@ -5519,13 +5532,17 @@ impl State {
                 },
             );
             if !ran {
+                // SAFETY: as above.
+                unsafe { l.ResourceBarrier(&[back]) };
                 break;
             }
         }
-        // SAFETY: as above.
-        unsafe { l.ResourceBarrier(&[crate::host::transition(cmds, ARGS, UAV)]) };
         if ran {
             self.emulated_drawn(list, p, 10, max);
+            // Nothing written since the wait but what the transitions order, unless the
+            // programs store elsewhere.
+            let stores = |h: &HostPipeline| h.stages.iter().any(|stage| stage.translated().writes);
+            self.waited = !stores(&emu.cs) && !stores(p);
         }
         ran
     }
@@ -5540,6 +5557,7 @@ impl State {
         list: &HostList,
         emu: &crate::pipeline::host::Emulated,
         mode: u8,
+        with_last: Option<&D3D12_RESOURCE_BARRIER>,
         compute: impl FnOnce(&ID3D12GraphicsCommandList),
         draw: impl FnOnce(&ID3D12GraphicsCommandList),
     ) -> bool {
@@ -5576,8 +5594,14 @@ impl State {
         } else {
             once!("emulated mesh draws left out, their compute forms run (LEONIDA_MESH_EMU_DRAW=0)");
         }
-        // SAFETY: as above.
-        unsafe { l.ResourceBarrier(&[crate::host::transition(buffer, READ, UAV)]) };
+        // SAFETY: as above (and `with_last` the caller's, recorded in the same call).
+        unsafe {
+            let back = crate::host::transition(buffer, READ, UAV);
+            match with_last {
+                Some(other) => l.ResourceBarrier(&[back, std::mem::transmute_copy(other)]),
+                None => l.ResourceBarrier(&[back]),
+            }
+        }
         self.mesh_scissor(list, false, mode);
         true
     }
@@ -6606,9 +6630,11 @@ impl State {
         }
     }
 
-    /// A buffer was copied to: what was clamped of it ahead is clamped anew.
+    /// A buffer was copied to: what was clamped of it ahead is clamped anew, and the list's
+    /// last wait for shader writes is not after it (an indirect execution may read the copy).
     pub(crate) fn copied(&mut self) {
         self.window = None;
+        self.waited = false;
         #[cfg(feature = "diagnostics")]
         if self.batch.is_some() && batch_why() {
             BATCH_WHY[3].fetch_add(1, Ordering::Relaxed);
@@ -6621,13 +6647,7 @@ impl State {
     /// recorded into `list`. Not with [`barrier_merge`], if the list has had
     /// one and nothing recorded since can write through unordered access.
     pub(crate) fn wait_for_writes(&mut self, list: &HostList) -> bool {
-        const WAIT_USE: usize = usize::MAX - 0x79;
-        // Another host list (a new one after a cut, or this one after its
-        // reset): what ran before it is not known here.
-        if list.first_use(WAIT_USE) {
-            self.waited = false;
-        }
-        let needed = wait_needed(self.waited, barrier_merge());
+        let needed = wait_needed(self.waited_in(list), barrier_merge());
         if !needed {
             WAITS[1].fetch_add(1, Ordering::Relaxed);
         } else {
@@ -6638,6 +6658,17 @@ impl State {
         }
         self.waited = true;
         needed
+    }
+
+    /// Whether `list` has had a wait for every shader write and nothing recorded since can write
+    /// ([`State::waited`]); not in another host list (a new one after a cut, or this one after
+    /// its reset), as what ran before it is not known here.
+    fn waited_in(&mut self, list: &HostList) -> bool {
+        const WAIT_USE: usize = usize::MAX - 0x79;
+        if list.first_use(WAIT_USE) {
+            self.waited = false;
+        }
+        self.waited
     }
 
     /// The title waits for earlier work (a barrier or a pipeline sync).

@@ -2854,7 +2854,7 @@ fn back_piece(
     host: &mut [u8],
     old: &[u8],
     title: &mut Vec<u8>,
-    _mask: &mut Vec<u8>,
+    was: &mut Vec<u8>,
     runs: &mut Vec<(usize, usize)>,
     read: impl FnOnce(usize, &mut [u8]) -> bool,
 ) -> Option<(usize, usize)> {
@@ -2871,6 +2871,10 @@ fn back_piece(
     if !read(first, title) {
         return None;
     }
+    // Title memory as read, for the write back to compare against
+    // (`put_changed` writes only the dwords that differ from it).
+    was.clear();
+    was.extend_from_slice(title);
     // Where the shader and the title both changed a byte while the GPU ran,
     // the title's stays: the shader computed its byte from the copy's older
     // data (one cleared a bit of a record the title had already replaced,
@@ -3859,6 +3863,7 @@ mod merge_tests {
         wanted[0] = gpu[5];
         wanted[4] = gpu[9];
         assert_eq!(scratch, wanted);
+        assert_eq!(mask, title_memory[5..10], "title memory as read, for the write back");
         assert_eq!(host[5..10], wanted);
         // Only the GPU's two bytes are written back (upstream #2009).
         assert_eq!(runs, [(0, 1), (4, 1)]);
@@ -5330,11 +5335,13 @@ impl Shadow {
                 let Some((first, n)) = back_piece(host, old, &mut title, &mut mask, &mut runs, read) else {
                     continue;
                 };
-                // Title memory as read, beside it with the card's bytes put
-                // in: only the dwords that differ are written.
-                let was: Vec<u8> = title.iter().zip(&mask).map(|(now, changed)| now ^ changed).collect();
+                // Title memory as read (`mask`), and with the card's bytes put
+                // in (`title`): only the dwords that differ are written. (The
+                // read used to be rebuilt from a mask of the changes that
+                // `back_piece` no longer fills, which panicked on an empty
+                // slice in the runs that take this path: GPU timing ones.)
                 if !runs.is_empty() {
-                    written += put_changed(start + at + first, &was[..n], &title[..n]);
+                    written += put_changed(start + at + first, &mask[..n], &title[..n]);
                 }
             }
             // Our write shows as a title write at the copy's next refresh,

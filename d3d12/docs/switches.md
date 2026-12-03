@@ -6,7 +6,7 @@ It says which names exist and what the code's own comments say of them. It is **
 settings and says nothing of what a switch gains: for that read [findings.md](findings.md) first,
 and [how to measure frame rates](../../docs/measuring_fps.md) before trying one.
 
-702 names; 662 have a sentence of a comment below, the others no comment or only a bare list.
+703 names; 663 have a sentence of a comment below, the others no comment or only a bare list.
 
 - **Kind**: how the code reads it, where that can be told. "see the code" is a number, a path, a list or a
   switch read some other way; its default is not given here.
@@ -165,7 +165,7 @@ and [how to measure frame rates](../../docs/measuring_fps.md) before trying one.
 | `LEONIDA_BVH_BOUNDS` | see the code |  |  |  | `leonida-gpu/shader_cache.rs` +1 | Whether the structure builder's accesses through its root views stay near them, and a size in a structure's header that cannot be one counts as none (`LEONIDA_BVH_BOUNDS=0`: neither). |
 | `LEONIDA_BVH_BUILDER` | see the code |  | yes |  | `leonida-gpu/fg.rs` +9 | With `LEONIDA_BVH_BUILDER=1` too, hardware ray tracing is kept and the title's builder does not run (`crate::pipeline::builder_allowed`). |
 | `LEONIDA_BVH_FENCES` | see the code |  |  |  | `leonida-gpu/shader_cache.rs` +1 | Whether buffer atomics of the ray-tracing structure builder stand between two fences (`LEONIDA_BVH_FENCES=0`: they do not). |
-| `LEONIDA_BVH_MISS` | see the code |  | yes |  | `leonida-gpu/hwrt.rs` +6 | The tests' way to translate as with `LEONIDA_BVH_MISS=1` ([`bvh_miss`]). |
+| `LEONIDA_BVH_MISS` | see the code |  | yes |  | `leonida-gpu/hwrt.rs` +7 | `LEONIDA_SKIP_BVH_BUILD=1`, and only while every ray misses without reading a node (`LEONIDA_BVH_MISS=1`, no `LEONIDA_BVH_BUILDER=1`, no hardware ray tracing), when what they build is read by nothing. polaris-port: on an... |
 | `LEONIDA_BVH_QUARANTINE` | see the code |  |  |  | `leonida-gpu/pipeline.rs` | `LEONIDA_BVH_QUARANTINE=1`: what the structure builder's stages store stays in the host's copies and is not copied back into title memory. |
 | `LEONIDA_BVH_SIZES_WAIT` | see the code |  |  |  | `leonida-gpu/memory.rs` | Whether a submission that asks for the sizes of structures is waited for, and landed, before the title goes on (`LEONIDA_BVH_SIZES_WAIT=1`; off). |
 | `LEONIDA_BVH_TRACE` | see the code |  |  |  | `leonida-gpu/memory.rs` | `LEONIDA_BVH_TRACE=1`: the sizes the builder is asked for (its program of one thread that stores a structure's compacted size) and when title memory has them, and the copies to a place of that size. |
@@ -514,6 +514,7 @@ and [how to measure frame rates](../../docs/measuring_fps.md) before trying one.
 | `LEONIDA_SHARPEN` | see the code |  |  |  | `leonida-gpu/compose.rs` | Leonida: the scene sharpened before the interface goes over it (SHARPEN, 0 to 1, set when the pass is made from LEONIDA_SHARPEN). |
 | `LEONIDA_SHOW_AFTER` | see the code |  | yes | yes | `leonida-gpu/descriptor/host.rs` +4 | Whether a title slot shows a texture that is new to it only once the submission with its upload has finished (`LEONIDA_SHOW_AFTER=1`; off). |
 | `LEONIDA_SHOW_NEW_LATER` | see the code | yes |  |  | `leonida-gpu/descriptor/host.rs` | ...e it may still run shows it only once those have finished (`LEONIDA_SHOW_NEW_LATER`, on; 0: at once, as before; A/B-able). [`show_after`] left out slots made "at once" from a draw's table, the texture pass's paths that a... |
+| `LEONIDA_SKIP_BVH_BUILD` | see the code |  |  |  | `leonida-gpu/pipeline/make.rs` +1 | `LEONIDA_SKIP_BVH_BUILD=1`, and only while every ray misses without reading a node (`LEONIDA_BVH_MISS=1`, no `LEONIDA_BVH_BUILDER=1`, no hardware ray tracing), when what they build is read by nothing. polaris-port: on an... |
 | `LEONIDA_SKIP_FILE` | see the code |  |  |  | `leonida-gpu/pipeline.rs` +1 | `LEONIDA_SKIP_FILE=&lt;file&gt;[;&lt;file&gt;...]`: more hashes to leave out, from files of the form of bymsec/victory-rx580's `rx580/skip` groups (GPL-3.0, as this): one 16-digit hash or more per line, `#` comments. |
 | `LEONIDA_SKIP_KEPT` | see the code |  |  |  | `leonida-gpu/pipeline.rs` | `LEONIDA_SKIP_KEPT=0`: looked up each time, as before. |
 | `LEONIDA_SKIP_PIPELINES` | see the code |  | yes |  | `leonida-gpu/drops.rs` +4 | Timing experiment: the pipelines with a shader that `LEONIDA_SKIP_TRY_A`, `_B` or `_C` names (hashes, as for `LEONIDA_SKIP_PIPELINES`) are left out while that switch is on. |

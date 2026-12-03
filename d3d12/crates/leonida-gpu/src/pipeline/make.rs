@@ -95,7 +95,35 @@ fn left_out(shaders: &[Arc<Shader>]) -> Option<&'static str> {
     if skip_rt_shadow() && RT_SHADOW_NAMES.iter().any(|name| named(shaders, name)) {
         return Some("traces shadows without BVH, left out (LEONIDA_SKIP_RT_SHADOW=1)");
     }
+    if skip_bvh_build() && named(shaders, b"XboxBvhBuilder") {
+        return Some("builds a BVH no ray reads, left out (LEONIDA_SKIP_BVH_BUILD=1)");
+    }
     None
+}
+
+/// Whether the compute programs of the title's own BVH builder (`XboxBvhBuilder.dll`, run as it
+/// is without hardware ray tracing) are left out: `LEONIDA_SKIP_BVH_BUILD=1`, and only while every
+/// ray misses without reading a node (`LEONIDA_BVH_MISS=1`, no `LEONIDA_BVH_BUILDER=1`, no
+/// hardware ray tracing), when what they build is read by nothing.
+///
+/// polaris-port: on an RX 580 (wave64, no DXR) the GPU hung for over 60 s in three runs out of
+/// three, each time about a second after the first binds of two of its programs
+/// (`5062bc7a48e842f8`, and `5279ae36796c31fc`, `RefitBVH4`), on the first world frame. Whether
+/// they are the cause is not proven; this switch is the test. Off by default.
+fn skip_bvh_build() -> bool {
+    static SKIP: OnceLock<bool> = OnceLock::new();
+    *SKIP.get_or_init(|| {
+        let asked = std::env::var_os("LEONIDA_SKIP_BVH_BUILD").is_some_and(|v| v == "1");
+        let misses = std::env::var_os("LEONIDA_BVH_MISS").is_some_and(|v| v == "1")
+            && !std::env::var_os("LEONIDA_BVH_BUILDER").is_some_and(|v| v == "1")
+            && !crate::hwrt::active();
+        if asked && !misses {
+            tracing::warn!(
+                "LEONIDA_SKIP_BVH_BUILD=1 ignored: rays read the BVH (it needs LEONIDA_BVH_MISS=1 without the builder)"
+            );
+        }
+        asked && misses
+    })
 }
 
 /// The entry points of the compute programs that trace the shadows of the

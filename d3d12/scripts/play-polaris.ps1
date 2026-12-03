@@ -49,6 +49,9 @@
 # -ScratchFloor   LEONIDA_SCRATCH_FLOOR=1: a trim under memory pressure keeps the last 64 MB of idle scratch chunks
 #                 instead of freeing all of them and making them anew a frame later (WelcomeToVice measured 1.6 GB a
 #                 minute of that on 16 GB). Off unless given.
+# -NoBvhBuild     LEONIDA_SKIP_BVH_BUILD=1: the title's own BVH builder (XboxBvhBuilder compute) is left out; with
+#                 LEONIDA_BVH_MISS=1 (this tree's default without hardware rays) every ray misses and nothing reads
+#                 what it builds. The GPU hung on an RX 580 right after it first ran, three runs of three. A test.
 # All of it is a starting point, not a measurement on an RX 580: compare with the F3 panel.
 param(
     [string]$Skip = 'bvhskin,killfx',
@@ -57,6 +60,7 @@ param(
     [ValidatePattern('^(off|auto|[0-9]+)$')][string]$Ram = 'off',
     [ValidateRange(0, 65536)][int]$WorkingSetMB = 0,
     [switch]$ScratchFloor,
+    [switch]$NoBvhBuild,
     [switch]$NoWaterLight,
     [switch]$StreamBound,
     [ValidateSet('1080', '720', '540', '480')][string]$Lowest = '540',
@@ -78,6 +82,7 @@ if ($TitleHighest -ne 'as-set') { $weak.LEONIDA_TITLE_HIGHEST = $TitleHighest }
 if ($Ram -ne 'off') { $weak.LEONIDA_RAM_MB = $Ram }
 if ($WorkingSetMB -gt 0) { $weak.LEONIDA_WORKING_SET_MB = "$WorkingSetMB" }
 if ($ScratchFloor) { $weak.LEONIDA_SCRATCH_FLOOR = '1' }
+if ($NoBvhBuild) { $weak.LEONIDA_SKIP_BVH_BUILD = '1' }
 if ($Skip -eq 'balanced') { $Skip = 'bvhskin,killfx,fog,fogvol,cloudbake,farshadow,bloodcut,blooddecal,ptfxhit' }
 if ($Skip -and $Skip -ne 'none') {
     $files = foreach ($group in $Skip -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ }) {

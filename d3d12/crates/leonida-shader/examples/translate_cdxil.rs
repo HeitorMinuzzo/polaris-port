@@ -35,6 +35,13 @@ fn main() {
     emit::set_raw_views(1 << 21);
     emit::set_view_heap_limit((1 << 21) - 1);
     emit::set_host_rdna(false);
+    // polaris-port: `TRANSLATE_HOST=polaris`, the settings of an RX 580 run instead: waves of 64
+    // alone, mesh programs emulated by compute and vertex shaders.
+    if std::env::var("TRANSLATE_HOST").as_deref() == Ok("polaris") {
+        emit::set_host_max_wave(64);
+        emit::set_host_min_wave(64);
+        emit::set_emulate_mesh(true);
+    }
     for path in args {
         let path = std::path::PathBuf::from(path);
         let stem = path.file_stem().unwrap().to_string_lossy().into_owned();

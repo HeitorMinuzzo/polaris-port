@@ -3150,6 +3150,27 @@ fn allocator_old(made: u64, now: u64, secs: u64) -> bool {
     now.saturating_sub(made) >= secs * 1000
 }
 
+/// Whether a host list that has run and goes to the pool of idle ones
+/// takes new command allocators, its own and its prelude's, and lets the
+/// old ones go (`LEONIDA_IDLE_SHED=1`; off by default).
+///
+/// On an RX 580 (AMD driver, 2026-12-03) an allocator holds nothing until
+/// its first recording, which takes 1 MB of the PC's memory shared with the
+/// card; a reset keeps it (and whatever more the list's largest recording
+/// took), and only the allocator's end gives it back. Some 1,500 host lists
+/// with their preludes stood for about 2.5 GB of that memory, whose limit is
+/// half of the PC's: with 16 GB, command lists failed to close for want of
+/// memory at the world's first minute. The pools keep up to 608 lists that
+/// run nothing. What it costs: a list taken from the pool takes that 1 MB
+/// again at its first recording.
+pub(crate) fn idle_shed() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("LEONIDA_IDLE_SHED").is_some_and(|v| v == "1"))
+}
+
+/// Allocators [`HostList::shed`] let go since the last frame-rate line.
+static IDLE_SHED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 /// Since the last frame-rate line: host lists' allocators and preludes'
 /// allocators taken anew, and idle host lists let go ([`allocator_trim`]).
 pub(crate) static ALLOCATOR_TRIMS: [std::sync::atomic::AtomicU64; 3] = [const { std::sync::atomic::AtomicU64::new(0) }; 3];
@@ -3186,6 +3207,10 @@ fn allocator_refresh(allocator: &mut ID3D12CommandAllocator, made: &mut u64, whi
 /// For the frame-rate line: what [`allocator_trim`] did since the last one,
 /// if anything.
 fn allocator_trim_line() {
+    let shed = IDLE_SHED.swap(0, Ordering::Relaxed);
+    if shed > 0 {
+        tracing::info!("command allocators of idle host lists let go since the last line (LEONIDA_IDLE_SHED=1): {shed}");
+    }
     let t: Vec<u64> = ALLOCATOR_TRIMS.iter().map(|t| t.swap(0, Ordering::Relaxed)).collect();
     if t.iter().all(|&n| n == 0) {
         return;
@@ -9284,6 +9309,39 @@ impl HostList {
         deferred
             .copies
             .splice(at..at, found.into_iter().map(|(shadow, from, to)| Step::Refresh(shadow, from as usize, (to - from) as usize)));
+    }
+
+    /// With [`idle_shed`]: the list's allocator and its prelude's are
+    /// replaced by new ones, and the old ones are given back (returned, to
+    /// be dropped once the list has been reset onto the new one). Only after
+    /// the list's last submission finished, as [`HostList::reset`], for a
+    /// list going to the pool of idle ones. Without the switch: nothing.
+    pub(crate) fn shed(&self) -> Vec<ID3D12CommandAllocator> {
+        let mut old = Vec::new();
+        if !idle_shed() {
+            return old;
+        }
+        let Some(host) = host() else {
+            return old;
+        };
+        let fresh = || -> Option<ID3D12CommandAllocator> {
+            // SAFETY: plain object creation.
+            unsafe { host.device.CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT) }.ok()
+        };
+        let now = now_ms();
+        let mut swap = |slot: &Mutex<(ID3D12CommandAllocator, u64)>| {
+            if let Some(new) = fresh() {
+                let mut slot = slot.lock().unwrap_or_else(|e| e.into_inner());
+                old.push(std::mem::replace(&mut slot.0, new));
+                slot.1 = now;
+            }
+        };
+        swap(&self.allocator);
+        if let Some(Some((prelude, _))) = self.prelude.get() {
+            swap(prelude);
+        }
+        IDLE_SHED.fetch_add(old.len() as u64, Ordering::Relaxed);
+        old
     }
 
     /// Only after the list's last submission finished (every one is waited

@@ -72,6 +72,9 @@
 # -ReserveCard N  LEONIDA_CARD_RESERVE_BUDGETS (1 here, 0 turns it off): the card's room for those windows is kept from
 #                 the textures, and windows go to the card up to 97 hundredths of its budget instead of 80. Without it
 #                 the textures filled the card and 3.7 GB of windows stayed in the shared half (2026-12-03).
+# -IdleShed N    LEONIDA_IDLE_SHED (1 here, 0 turns it off): host lists that have run and wait in the pool take new
+#                 command allocators and let the old ones go. On the RX 580 each allocator that recorded holds 1 MB or
+#                 more of the shared half until it ends, and about 2,600 of them were alive.
 # All of it is a starting point, not a measurement on an RX 580: compare with the F3 panel.
 param(
     [string]$Skip = 'bvhskin,killfx',
@@ -91,6 +94,7 @@ param(
     [int]$TrimS = 0,
     [int]$CardWindowsMB = 3072,
     [int]$ReserveCard = 1,
+    [int]$IdleShed = 1,
     [switch]$NoWaterLight,
     [switch]$StreamBound,
     [ValidateSet('1080', '720', '540', '480')][string]$Lowest = '540',
@@ -123,6 +127,7 @@ if ($InPlace) { $weak.LEONIDA_INPLACE = '1' }
 if ($TrimS -gt 0) { $weak.LEONIDA_ALLOCATOR_TRIM_S = "$TrimS" }
 if ($CardWindowsMB -gt 0) { $weak.LEONIDA_CARD_WINDOWS_MB = "$CardWindowsMB" }
 if ($ReserveCard -gt 0) { $weak.LEONIDA_CARD_RESERVE_BUDGETS = '1' }
+if ($IdleShed -gt 0) { $weak.LEONIDA_IDLE_SHED = '1' }
 if ($Skip -eq 'balanced') { $Skip = 'bvhskin,killfx,fog,fogvol,cloudbake,farshadow,bloodcut,blooddecal,ptfxhit' }
 if ($Skip -and $Skip -ne 'none') {
     $files = foreach ($group in $Skip -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ }) {

@@ -395,7 +395,9 @@ pub(crate) fn recycle(lists: Vec<Detached>, ran: &[usize]) {
         drop(_uploads);
         // Reset and closed here for the line's next detaches ([`IDLE_CLOSED`]), while that pool wants some.
         if ran.contains(&i) && closed_ahead() && IDLE_CLOSED.lock().unwrap_or_else(|e| e.into_inner()).len() < CLOSED_MOST {
+            let shed = host.shed();
             host.reset();
+            drop(shed);
             host.close_empty();
             IDLE_CLOSED.lock().unwrap_or_else(|e| e.into_inner()).push(Closed(host));
             continue;
@@ -404,8 +406,10 @@ pub(crate) fn recycle(lists: Vec<Detached>, ran: &[usize]) {
             continue;
         }
         // As the title's reset does: what the list kept for its commands
-        // goes, its allocators stay.
+        // goes, its allocators stay (`LEONIDA_IDLE_SHED=1`: new ones, empty).
+        let shed = host.shed();
         host.reset();
+        drop(shed);
         let bytes = host.scratch_kept();
         let mut idle = IDLE.lock().unwrap_or_else(|e| e.into_inner());
         if idle.0.len() < IDLE_MOST.0 && idle.1 + bytes <= IDLE_MOST.1 {

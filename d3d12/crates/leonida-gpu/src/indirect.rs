@@ -2421,6 +2421,7 @@ void main(uint3 g : SV_GroupID, uint i : SV_GroupIndex) {
         let (args, args_ptr, args_gpu) = warp.shared_buffer(u64::from(STRIDE * MAX));
         let (_count, count_ptr, count_gpu) = warp.shared_buffer(4);
         let (cmds, cmds_ptr, cmds_gpu) = warp.shared_buffer(4096);
+        let (budget, budget_ptr, budget_gpu) = warp.shared_buffer(256);
         let records: [[u32; 3]; 5] = [[5, 1, 1], [70_000, 1, 1], [0, 0, 0], [7, 1, 1], [3, 1, 1]];
         let draw_at = mesh_emu::HEADER + PASSES * MAX * mesh_emu::COMPUTE;
         // SAFETY: mapped buffers of these sizes, which the GPU does not use yet.
@@ -2428,8 +2429,10 @@ void main(uint3 g : SV_GroupID, uint i : SV_GroupIndex) {
             std::ptr::copy_nonoverlapping(records.as_ptr().cast::<u8>(), args_ptr, (STRIDE * MAX) as usize);
             count_ptr.cast::<u32>().write(4);
             std::ptr::write_bytes(cmds_ptr, 0xEE, 4096);
+            std::ptr::write_bytes(budget_ptr, 0, 256);
         }
-        let constants = [MAX, STRIDE, 1, CAPACITY, 96, PASSES, draw_at, 0];
+        const GROUP_COST: u32 = 96 + 128;
+        let constants = [MAX, STRIDE, 1, CAPACITY, 96, PASSES, draw_at, GROUP_COST];
         // SAFETY: an open list of our own; the buffers live through the wait.
         unsafe {
             let l = &warp.list;
@@ -2439,10 +2442,20 @@ void main(uint3 g : SV_GroupID, uint i : SV_GroupIndex) {
             l.SetComputeRootShaderResourceView(1, args_gpu);
             l.SetComputeRootShaderResourceView(2, count_gpu);
             l.SetComputeRootUnorderedAccessView(3, cmds_gpu);
+            l.SetComputeRootUnorderedAccessView(4, budget_gpu);
             l.Dispatch(1, 1, 1);
         }
         warp.submit_and_wait();
         drop(args);
+        let spent: Vec<u32> = (0..4)
+            .map(|w| {
+                // SAFETY: inside the mapped budget buffer, which the GPU is done with.
+                unsafe { budget_ptr.add(w * 4).cast::<u32>().read() }
+            })
+            .collect();
+        // 12 groups charged against the list's budget; the largest record 7, 12 asked, none refused.
+        assert_eq!(spent, [12 * GROUP_COST, 7, 12, 0], "the list's budget and its diagnostics");
+        drop(budget);
         let word = |at: u32| {
             // SAFETY: inside the mapped commands buffer, which the GPU is done with.
             unsafe { cmds_ptr.add(at as usize).cast::<u32>().read() }

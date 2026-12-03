@@ -6,7 +6,7 @@ It says which names exist and what the code's own comments say of them. It is **
 settings and says nothing of what a switch gains: for that read [findings.md](findings.md) first,
 and [how to measure frame rates](../../docs/measuring_fps.md) before trying one.
 
-703 names; 663 have a sentence of a comment below, the others no comment or only a bare list.
+704 names; 664 have a sentence of a comment below, the others no comment or only a bare list.
 
 - **Kind**: how the code reads it, where that can be told. "see the code" is a number, a path, a list or a
   switch read some other way; its default is not given here.
@@ -79,7 +79,7 @@ and [how to measure frame rates](../../docs/measuring_fps.md) before trying one.
 | `LEONIDA_PLAYER_VEHICLE_AT` | see the code |  |  |  | `leonida/player_context.rs` | ... is null on foot (for a measured offset; none is known). - `LEONIDA_PLAYER_VEHICLE_AT=0x&lt;offset in the image&gt;`: a global of the title that holds the player's vehicle and is null on foot.... |
 | `LEONIDA_POKE` | see the code |  |  |  | `leonida/run.rs` | `LEONIDA_POKE=&lt;rva&gt;:&lt;byte&gt;,...` (hex) writes the byte at each title+rva twice a second. |
 | `LEONIDA_PORT_DESCRIPTORS` | see the code | yes | yes | yes | `leonida/run.rs` +4 | ...e, and the per-frame look at every changed heap page goes (`LEONIDA_PORT_DESCRIPTORS=1`, off by default; read in [`on`]).... |
-| `LEONIDA_RAM_MB` | see the code |  |  |  | `leonida/run.rs` +2 | A budget for the RAM the process holds (`LEONIDA_RAM_MB`). |
+| `LEONIDA_RAM_MB` | see the code |  |  |  | `leonida/run.rs` +3 | A budget for the RAM the process holds (`LEONIDA_RAM_MB`). |
 | `LEONIDA_RDNA_FLOAT` | see the code |  |  | yes | `leonida/translate.rs` +1 | `LEONIDA_RDNA_FLOAT`: a set of [`rdna`]'s bits (decimal or `0x` hex); all of them when it is unset, `0` none. |
 | `LEONIDA_RECORD` | see the code |  |  |  | `leonida/replay.rs` +2 | On with `LEONIDA_RECORD=&lt;folder&gt;` only; without it nothing is hooked. |
 | `LEONIDA_RELAY` | see the code |  | yes |  | `leonida/leonida.rs` +8 | The relay's first stage (`LEONIDA_RELAY=1`; off by default; it turns [`late`] on at stage 3 unless `LEONIDA_LATE_WAIT` says another stage, and is off with it, in the timing run and with kept snapshots). |
@@ -392,7 +392,8 @@ and [how to measure frame rates](../../docs/measuring_fps.md) before trying one.
 | `LEONIDA_MESH_AMPLIFY` | see the code | yes |  | yes | `leonida-gpu/indirect/amplify.rs` +2 | An amplification stage in front of the title's mesh pipelines, which launches an indirect execution of one record itself (`LEONIDA_MESH_AMPLIFY`; off by default, `LEONIDA_AB` can name it): no clamp pass ahead of the draw... |
 | `LEONIDA_MESH_AMPLIFY_DXIL` | see the code |  |  |  | `leonida-gpu/indirect/amplify.rs` | `LEONIDA_MESH_AMPLIFY_DXIL=&lt;file&gt;` takes another build of it from that file, to try one. |
 | `LEONIDA_MESH_EMULATE` | see the code |  |  |  | `leonida-gpu/host.rs` +1 | `LEONIDA_MESH_EMULATE=1` emulates them on any host, `=0` never. |
-| `LEONIDA_MESH_EMU_INDIRECT` | see the code |  |  | yes | `leonida-gpu/draw.rs` +1 | `LEONIDA_MESH_EMU_INDIRECT=0`: indirect mesh executions of an emulated pipeline are dropped (its direct dispatches still drawn), to tell whether a GPU hang comes from them. |
+| `LEONIDA_MESH_EMU_DRAW` | see the code |  |  |  | `leonida-gpu/draw.rs` +1 | polaris-port: whether an emulated mesh pass draws what its compute form wrote (`LEONIDA_MESH_EMU_DRAW=0`: the compute form runs, the draw is left out). |
+| `LEONIDA_MESH_EMU_INDIRECT` | see the code |  |  | yes | `leonida-gpu/draw.rs` +2 | `LEONIDA_MESH_EMU_INDIRECT=0`: indirect mesh executions of an emulated pipeline are dropped (its direct dispatches still drawn), to tell whether a GPU hang comes from them. |
 | `LEONIDA_MESH_EMU_MB` | see the code |  |  |  | `leonida-gpu/host.rs` | `LEONIDA_MESH_EMU_MB` megabytes (64 without it; 1 to 1024). |
 | `LEONIDA_MESH_EMU_PASSES` | see the code |  |  |  | `leonida-gpu/indirect/mesh_emu.rs` | ...s as the records' groups could need (65,535 each), at most `LEONIDA_MESH_EMU_PASSES` (4 without it; 1 to 16) and as many as the buffer has room for.... |
 | `LEONIDA_MESH_OUTPUT_STRICT` | see the code |  |  |  | `leonida-gpu/shader_cache.rs` +1 | Experiment (`LEONIDA_MESH_OUTPUT_STRICT=1`): they are refused. |

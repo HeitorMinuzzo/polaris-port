@@ -5449,6 +5449,11 @@ impl State {
         let Some((cmds, cmds_gpu, cmds_size)) = crate::host::host().and_then(|h| h.mesh_emu_commands()) else {
             return false;
         };
+        // The list's budget, charged as the clamp's records charge it (`mesh_emu`).
+        let Some(budget) = list.budget() else {
+            once!("an indirect mesh execution of an emulated pipeline without the list's budget: dropped");
+            return false;
+        };
         if !args.is_multiple_of(4) || count.is_some_and(|c| !c.is_multiple_of(4)) || !stride.is_multiple_of(4) {
             once!("an indirect mesh execution of an emulated pipeline with unaligned records: dropped");
             return false;
@@ -5460,17 +5465,24 @@ impl State {
         #[cfg(feature = "diagnostics")]
         list.note_op(|| self.op_text(format!("indirect mesh max {max} emulated, {passes} passes"), false));
         let l = &list.list;
-        let constants = [max, stride, u32::from(count.is_some()), capacity, 3 * emu.max_primitives, passes, draw_at, 0];
+        let vertices = 3 * emu.max_primitives;
+        let constants = [max, stride, u32::from(count.is_some()), capacity, vertices, passes, draw_at, vertices + 128];
         // SAFETY: an open list; the converter's own root signature and pipeline; the title's
         // records and count read through implicit promotion from the common state, as the clamp
         // reads them; the commands buffer lives as long as the host.
         unsafe {
+            // A wait for every earlier shader write first, as a clamp pass begins
+            // (`crate::indirect::full_wait`): the title's culling passes write these records (and
+            // what the mesh program reads by them) right before, and the converter read them
+            // while those passes still ran.
+            l.ResourceBarrier(&[crate::indirect::full_wait()]);
             l.SetComputeRootSignature(root);
             l.SetPipelineState(pso);
             l.SetComputeRoot32BitConstants(0, 8, constants.as_ptr().cast(), 0);
             l.SetComputeRootShaderResourceView(1, args);
             l.SetComputeRootShaderResourceView(2, count.unwrap_or(args));
             l.SetComputeRootUnorderedAccessView(3, *cmds_gpu);
+            l.SetComputeRootUnorderedAccessView(4, budget);
             l.Dispatch(1, 1, 1);
             l.ResourceBarrier(&[crate::host::transition(cmds, UAV, ARGS)]);
         }
@@ -5546,7 +5558,11 @@ impl State {
             l.SetGraphicsRootShaderResourceView(emu.vs_srv, *gpu);
             l.IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY(4));
         }
-        draw(l);
+        if emulated_draw_on() {
+            draw(l);
+        } else {
+            once!("emulated mesh draws left out, their compute forms run (LEONIDA_MESH_EMU_DRAW=0)");
+        }
         // SAFETY: as above.
         unsafe { l.ResourceBarrier(&[crate::host::transition(buffer, READ, UAV)]) };
         self.mesh_scissor(list, false, mode);
@@ -6940,9 +6956,21 @@ impl State {
             return false;
         }
         // polaris-port: an emulated mesh pipeline reads the title's records itself, no clamp.
+        // Its passes bind the pipeline a draw binds (`graphics_pipeline`: the one for the bound
+        // formats, or the masked twin), each with a root signature of its own: the command
+        // signatures that set root constants must be that one's, not the plain pipeline's. With
+        // the plain one's under a twin's root signature (D3D12 leaves that undefined) an RX 580
+        // hung at the first world frame, where the masked twins are first made.
         if kind == MESH
-            && let Some(emu) = p.emulated.as_deref()
+            && p.emulated.is_some()
         {
+            let bound = self.graphics_pipeline().unwrap_or(p);
+            let Some(emu) = bound.emulated.as_deref() else {
+                once!("an indirect mesh execution whose bound pipeline form is not emulated: dropped");
+                why("the bound form of an emulated mesh pipeline is not emulated");
+                return false;
+            };
+            let p = bound;
             if !emulated_indirect_on() {
                 crate::drops::note(Why::SkipList);
                 why("indirect emulated mesh executions are switched off (LEONIDA_MESH_EMU_INDIRECT=0)");
@@ -7167,9 +7195,15 @@ impl State {
     }
 }
 
-/// polaris-port: the groups the output buffer of emulated mesh programs holds of `emu`'s (at
-/// most 65,535: a dispatch's), and its GPU address. `None` (said once) if there is no buffer or
-/// not one group fits.
+/// polaris-port: whether an emulated mesh pass draws what its compute form wrote
+/// (`LEONIDA_MESH_EMU_DRAW=0`: the compute form runs, the draw is left out). For one run that
+/// tells whether a GPU hang in such a pass is the compute side's or the draw's (its vertex and
+/// pixel shaders).
+fn emulated_draw_on() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("LEONIDA_MESH_EMU_DRAW").is_none_or(|v| v != "0"))
+}
+
 /// polaris-port: `LEONIDA_MESH_EMU_INDIRECT=0`: indirect mesh executions of an emulated pipeline
 /// are dropped (its direct dispatches still drawn), to tell whether a GPU hang comes from them.
 fn emulated_indirect_on() -> bool {
@@ -7177,6 +7211,9 @@ fn emulated_indirect_on() -> bool {
     *ON.get_or_init(|| std::env::var_os("LEONIDA_MESH_EMU_INDIRECT").is_none_or(|v| v != "0"))
 }
 
+/// polaris-port: the groups the output buffer of emulated mesh programs holds of `emu`'s (at
+/// most 65,535: a dispatch's), and its GPU address. `None` (said once) if there is no buffer or
+/// not one group fits.
 fn emulated_buffer(emu: &crate::pipeline::host::Emulated) -> Option<(u32, u64)> {
     let (_, gpu, size) = crate::host::host()?.mesh_emu_buffer()?;
     let capacity = u32::try_from(size / u64::from(emu.group_bytes.max(1))).unwrap_or(u32::MAX).min(65_535);

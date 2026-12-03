@@ -13,6 +13,9 @@ Opções extras vão depois do nome, por exemplo `Jogar.cmd -Log -ScratchFloor -
 | `Diagnostico.cmd` | Com log e breadcrumbs do DRED (`-Dred light`): diz em que lista e comando a GPU parou |
 | `Diagnostico-Completo.cmd` | DRED completo (`-Dred full`): mais lento e usa muita RAM, mas nomeia o comando exato |
 | `Teste-SemIndireto.cmd` | Emulação de mesh ligada, sem as execuções indiretas dela (teste de travamento) |
+| `Teste-SemDesenhoEmulado.cmd` | Emulação de mesh calcula, mas não desenha (se travar mesmo assim, o problema é do cálculo) |
+| `Teste-MeshUmPixel.cmd` | Desenhos de mesh rodam os shaders, mas pintam só 1 pixel (se não travar, o problema é a quantidade de pixels que eles cobrem) |
+| `Teste-LacoCurto.cmd` | Laços dos shaders cortados em 4096 voltas (se não travar, o problema é um laço rodando até o limite). A primeira abertura retraduz todos os shaders |
 | `Teste-SemMesh.cmd` | Emulação de mesh desligada (teste de travamento; falta geometria) |
 | `pagefile-late.ps1` | Ativa um arquivo de paginação num segundo disco que o Windows não cria no boot (veja o começo do arquivo) |
 

@@ -267,11 +267,13 @@ pub(crate) fn turns() -> bool {
 /// ([`slices`]); in the order of the title's draws. Each barrier is the card finishing all it
 /// was given, and these executions are a few groups each: some 3,100 a frame on an RX 580, in
 /// runs of about 11. Only with one pass an execution (`LEONIDA_MESH_EMU_PASSES=1`, the
-/// launcher's default): with more, a pass's draw must come before the next pass's groups. On
-/// by default; `LEONIDA_MESH_EMU_RUNS=0` records each execution at once, as before.
+/// launcher's default): with more, a pass's draw must come before the next pass's groups. Off
+/// by default (`LEONIDA_MESH_EMU_RUNS=1` turns it on): on an RX 580 it recorded some 226 runs a
+/// frame with none falling back, and the card worked as long as without it (median 192 ms a
+/// frame against 188, run 2026-12-03 15:26): the waits were not what these executions cost.
 pub(crate) fn runs_on() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var_os("LEONIDA_MESH_EMU_RUNS").is_none_or(|v| v != "0") && most_passes() == 1)
+    *ON.get_or_init(|| std::env::var_os("LEONIDA_MESH_EMU_RUNS").is_some_and(|v| v == "1") && most_passes() == 1)
 }
 
 /// One execution's slice of the output buffer in a run ([`slices`]): its first slot (in its own

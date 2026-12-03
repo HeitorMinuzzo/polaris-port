@@ -398,7 +398,7 @@ and [how to measure frame rates](../../docs/measuring_fps.md) before trying one.
 | `LEONIDA_MESH_EMU_INDIRECT` | see the code |  |  | yes | `leonida-gpu/draw.rs` +2 | `LEONIDA_MESH_EMU_INDIRECT=0`: indirect mesh executions of an emulated pipeline are dropped (its direct dispatches still drawn), to tell whether a GPU hang comes from them. |
 | `LEONIDA_MESH_EMU_MB` | see the code |  |  |  | `leonida-gpu/host.rs` | `LEONIDA_MESH_EMU_MB` megabytes (64 without it; 1 to 1024). |
 | `LEONIDA_MESH_EMU_PASSES` | see the code |  |  | yes | `leonida-gpu/indirect.rs` +2 | Only with one pass an execution (`LEONIDA_MESH_EMU_PASSES=1`, the launcher's default): with more, a pass's draw must come before the next pass's groups. |
-| `LEONIDA_MESH_EMU_RUNS` | see the code |  |  |  | `leonida-gpu/indirect/mesh_emu.rs` | `LEONIDA_MESH_EMU_RUNS=0` records each execution at once, as before. |
+| `LEONIDA_MESH_EMU_RUNS` | see the code |  |  |  | `leonida-gpu/indirect/mesh_emu.rs` | Off by default (`LEONIDA_MESH_EMU_RUNS=1` turns it on): on an RX 580 it recorded some 226 runs a frame with none falling back, and the card worked as long as without it (median 192 ms a frame against 188, run 2026-12-03... |
 | `LEONIDA_MESH_EMU_TURNS` | see the code |  |  |  | `leonida-gpu/indirect/mesh_emu.rs` | `LEONIDA_MESH_EMU_TURNS=0` keeps one set, each draw putting it back at once. |
 | `LEONIDA_MESH_EMU_WAIT_ALWAYS` | off unless set and not `0` |  |  | yes | `leonida-gpu/indirect/mesh_emu.rs` | `LEONIDA_MESH_EMU_WAIT_ALWAYS=1` waits before every execution, as before. |
 | `LEONIDA_MESH_OUTPUT_STRICT` | see the code |  |  |  | `leonida-gpu/shader_cache.rs` +1 | Experiment (`LEONIDA_MESH_OUTPUT_STRICT=1`): they are refused. |

@@ -1093,12 +1093,28 @@ impl HostPipeline {
                 Err(e) => tracing::warn!(error = %e, ?shaders, "no rectangle geometry stage"),
             }
         }
+        // polaris-port: on a host without barycentrics a pixel shader that reads them, or a
+        // vertex of an input, reads inputs only a stage of ours writes: behind the title's vertex
+        // shader, the geometry stage that sees the whole triangle (`barycentric_gs`). Without it
+        // the host refuses the pipeline (the hair strands and particle effects on an RX 580).
+        let mut bary_gs = None;
+        if rect_gs.is_none()
+            && (g.topology.0 == QUADS || g.topology == D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE)
+            && let Some(ps) = stages.get(1).and_then(|(s, _)| s.translated())
+            && leonida_shader::emit::needs_own_mesh_vs(&ps.host.dxil)
+        {
+            let vs = &stages[0].0.translated()?.host.dxil;
+            match leonida_shader::emit::barycentric_gs(vs, &ps.host.dxil) {
+                Ok(gs) => bary_gs = Some(gs),
+                Err(e) => tracing::warn!(error = %e, ?shaders, "no barycentric geometry stage"),
+            }
+        }
         let mut desc = D3D12_GRAPHICS_PIPELINE_STATE_DESC {
             // SAFETY: a borrowed pointer the description never releases.
             pRootSignature: unsafe { std::mem::transmute_copy(&root) },
             VS: code(0),
             PS: code(1),
-            GS: rect_gs.as_ref().map_or(D3D12_SHADER_BYTECODE::default(), |gs| {
+            GS: rect_gs.as_ref().or(bary_gs.as_ref()).map_or(D3D12_SHADER_BYTECODE::default(), |gs| {
                 D3D12_SHADER_BYTECODE {
                     pShaderBytecode: gs.as_ptr().cast(),
                     BytecodeLength: gs.len(),
@@ -1128,6 +1144,12 @@ impl HostPipeline {
         // A pipeline with the geometry stage has a name of its own in the
         // library; the others keep theirs.
         let name = |gs: Option<&Vec<u8>>| match gs {
+            Some(gs) if bary_gs.is_some() => super::library::name(
+                "graphics barycentrics",
+                &root_blob,
+                &[&code_bytes(&code(0)), &code_bytes(&code(1)), &gs[..]],
+                &state,
+            ),
             Some(gs) => super::library::name(
                 "graphics rectangles",
                 &root_blob,
@@ -1155,7 +1177,7 @@ impl HostPipeline {
                 || unsafe { host.device.CreateGraphicsPipelineState(desc) },
             )
         };
-        let mut made = make(&desc, &name(rect_gs.as_ref()));
+        let mut made = make(&desc, &name(rect_gs.as_ref().or(bary_gs.as_ref())));
         if made.is_err() && rect_gs.is_some() {
             // The host refused the geometry stage: once more without it.
             tracing::warn!(?shaders, "host pipeline refused with the rectangle geometry stage");

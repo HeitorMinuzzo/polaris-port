@@ -256,6 +256,11 @@ pub fn run(
     }
     // `LEONIDA_HOST_RDNA=1`: as for an AMD RDNA card (`LEONIDA_RDNA_FLOAT`).
     leonida_shader::emit::set_host_rdna(std::env::var_os("LEONIDA_HOST_RDNA").is_some_and(|v| v == "1"));
+    // `LEONIDA_HOST_BARYCENTRICS=0`: as for a host without barycentrics (AMD Polaris), as the
+    // runtime does on such a card; pairs then get the stage that writes them.
+    if std::env::var_os("LEONIDA_HOST_BARYCENTRICS").is_some_and(|v| v == "0") {
+        leonida_shader::emit::set_host_barycentrics(false);
+    }
     let dll = validate.then(Validator::default_path).flatten();
     if validate {
         Validator::load(dll.as_deref()).map_err(anyhow::Error::msg)?;
@@ -374,6 +379,15 @@ pub fn run(
             let made = match (find(v), find(p)) {
                 (Some((_, vs)), Some((_, ps))) => if vs.stage == HwStage::Ms {
                     host.mesh_pipeline(vs, ps)
+                } else if leonida_shader::emit::needs_own_mesh_vs(&ps.dxil) {
+                    // polaris-port: on a host without barycentrics, with the stage that writes them.
+                    leonida_shader::emit::barycentric_gs(&vs.dxil, &ps.dxil)
+                        .map_err(|e| e.to_string())
+                        .and_then(|gs| {
+                            let root = host.root_signature(vs, ps)?;
+                            let pso = host.pipeline_with_gs(&root, &vs.dxil, Some(&gs[..]), &ps.dxil)?;
+                            Ok((root, pso))
+                        })
                 } else {
                     host.pipeline(vs, ps)
                 }

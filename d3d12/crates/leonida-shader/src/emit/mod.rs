@@ -79,7 +79,11 @@
 //!   geometry shader of ours between the translated vertex and pixel
 //!   shaders and draws triangle lists with the title's own vertex counts.
 //!   It binds nothing.
+//! * **Barycentrics on a host without them** ([`barycentric_gs`], `gs_6_6`, polaris-port): a
+//!   pixel shader that reads its barycentrics or a vertex of an input reads plain inputs there,
+//!   which a geometry shader of ours between it and the title's vertex shader writes.
 
+mod bary;
 mod bitcode;
 mod container;
 #[cfg(all(test, windows))]
@@ -142,6 +146,7 @@ pub fn position_row(dxil: &[u8]) -> Option<u32> {
     let c = Container::parse(dxil).ok()?;
     signature(c.part(FourCC::OSG1)?.data).ok()?.into_iter().find(|e| e.kind == 3)?.row
 }
+pub use bary::barycentric_gs;
 pub use rect::rect_list_gs;
 pub use shader::{
     MEMORY_FAULTS, MEMORY_PAGES, MEMORY_READ_ONLY, MESH_EMU_CONSTANTS, MESH_EMU_SPACE, MESH_PAYLOAD_BYTES, mesh_payload, ROOT_CBV_SPACE, SAMPLER_SPACE, SLOT_FAULTS, SLOT_MEMORY, SLOT_STRIDES, SLOT_TLAS_BASE, SLOT_TLAS_MAX,

@@ -1832,6 +1832,25 @@ mod tests {
 /// ([`HostList::batch_place`]).
 const BATCHES: u32 = 8;
 
+pub(crate) use crate::indirect::mesh_emu::{OWE_CMDS as EMU_CMDS, OWE_OUT as EMU_OUT};
+
+/// polaris-port: the transitions that put back what the emulated mesh set `set` owes (bits
+/// [`EMU_OUT`], [`EMU_CMDS`]; [`HostList::emu_owe`]) to unordered access.
+fn emu_back(set: usize, owed: u8) -> Vec<D3D12_RESOURCE_BARRIER> {
+    let mut back = Vec::new();
+    let Some(h) = host().filter(|_| owed != 0) else {
+        return back;
+    };
+    const UAV: D3D12_RESOURCE_STATES = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+    if owed & EMU_OUT != 0 && let Some((buffer, _, _)) = h.mesh_emu_buffer(set) {
+        back.push(transition(buffer, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, UAV));
+    }
+    if owed & EMU_CMDS != 0 && let Some((buffer, _, _)) = h.mesh_emu_commands(set) {
+        back.push(transition(buffer, D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT, UAV));
+    }
+    back
+}
+
 /// A host command list and its allocator, always used together.
 pub(crate) struct HostList {
     /// With when it was made ([`now_ms`]): [`allocator_trim`] takes an old
@@ -1875,6 +1894,9 @@ pub(crate) struct HostList {
     /// Scratch buffers of the batched clamps (`crate::indirect::batch`), and
     /// how many batches of this recording have a place in them.
     batch_args: Mutex<(Vec<ID3D12Resource>, u32)>,
+    /// polaris-port: the set of emulated mesh buffers the next draw takes, and what each set
+    /// still owes of its way back to unordered access ([`HostList::emu_next`]).
+    emu_turn: Mutex<crate::indirect::mesh_emu::Turn>,
     /// Refreshes of host copies that a thread of ours is still finding, and
     /// where among the list's steps they belong ([`aside`]).
     coming: Mutex<Option<(usize, std::sync::Arc<aside::Coming>)>>,
@@ -6364,12 +6386,13 @@ impl Host {
     }
 
     /// polaris-port: the buffer emulated mesh programs write their output to
-    /// (`crate::pipeline::host::Emulated`), made on first use and kept in the unordered access
-    /// state between uses: `LEONIDA_MESH_EMU_MB` megabytes (64 without it; 1 to 1024). With
-    /// its GPU address and size; `None` if it could not be made.
-    pub(crate) fn mesh_emu_buffer(&self) -> Option<&(ID3D12Resource, u64, u64)> {
-        static BUFFER: OnceLock<Option<(ID3D12Resource, u64, u64)>> = OnceLock::new();
-        BUFFER
+    /// (`crate::pipeline::host::Emulated`) of the set `set` (0 or 1: they take turns,
+    /// [`HostList::emu_next`]), made on first use and in the unordered access state between
+    /// host lists: `LEONIDA_MESH_EMU_MB` megabytes (64 without it; 1 to 1024). With its GPU
+    /// address and size; `None` if it could not be made.
+    pub(crate) fn mesh_emu_buffer(&self, set: usize) -> Option<&(ID3D12Resource, u64, u64)> {
+        static BUFFERS: [OnceLock<Option<(ID3D12Resource, u64, u64)>>; 2] = [OnceLock::new(), OnceLock::new()];
+        BUFFERS[set]
             .get_or_init(|| {
                 let mb = std::env::var("LEONIDA_MESH_EMU_MB")
                     .ok()
@@ -6381,11 +6404,10 @@ impl Host {
     }
 
     /// polaris-port: the commands buffer of indirect executions of emulated mesh programs
-    /// (`crate::indirect::mesh_emu`), made on first use and kept in the unordered access state
-    /// between uses.
-    pub(crate) fn mesh_emu_commands(&self) -> Option<&(ID3D12Resource, u64, u64)> {
-        static BUFFER: OnceLock<Option<(ID3D12Resource, u64, u64)>> = OnceLock::new();
-        BUFFER
+    /// (`crate::indirect::mesh_emu`) of the set `set`, as [`Host::mesh_emu_buffer`]'s.
+    pub(crate) fn mesh_emu_commands(&self, set: usize) -> Option<&(ID3D12Resource, u64, u64)> {
+        static BUFFERS: [OnceLock<Option<(ID3D12Resource, u64, u64)>>; 2] = [OnceLock::new(), OnceLock::new()];
+        BUFFERS[set]
             .get_or_init(|| self.emu_buffer(crate::indirect::mesh_emu::COMMANDS_BYTES, "emulated mesh commands"))
             .as_ref()
     }
@@ -6573,6 +6595,7 @@ impl Host {
                 card_budget: OnceLock::new(),
                 indirect_args: Mutex::default(),
                 batch_args: Mutex::default(),
+                emu_turn: Mutex::default(),
                 coming: Mutex::default(),
                 epoch: std::sync::atomic::AtomicU64::new(next_epoch()),
                 resets: std::sync::atomic::AtomicU64::new(0),
@@ -9255,6 +9278,9 @@ impl HostList {
             self.indirect_common(&scratch);
         }
         self.batches_common();
+        // The emulated mesh buffers end the list as they begin it, in unordered access.
+        self.emu_pay(0, EMU_OUT | EMU_CMDS);
+        self.emu_pay(1, EMU_OUT | EMU_CMDS);
         self.card_budget_out();
         self.take_coming();
         // The steps are all there: what they refresh, found once, here, by
@@ -9359,6 +9385,7 @@ impl HostList {
         *self.gbuffer.lock().unwrap_or_else(|e| e.into_inner()) = None;
         self.gate.store(0, Ordering::Relaxed);
         *self.coming.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        *self.emu_turn.lock().unwrap_or_else(|e| e.into_inner()) = Default::default();
         *self.deferred() = Deferred::default();
         self.states.lock().unwrap_or_else(|e| e.into_inner()).clear();
         self.twins.lock().unwrap_or_else(|e| e.into_inner()).clear();
@@ -10445,6 +10472,46 @@ impl HostList {
 
     /// Before the list closes: the scratch buffers of the batched clamps go
     /// back to the common state, where the next recording expects them.
+    /// polaris-port: the set of emulated mesh buffers (output, commands) the next draw or
+    /// indirect execution takes: in turn 0 and 1 (`crate::indirect::mesh_emu::turns`; 0 alone
+    /// without it, or without the second set's buffers). What it still owes of its last use is
+    /// put back first: no barrier where the other set's draw paid it ([`HostList::emu_owed`]).
+    pub(crate) fn emu_next(&self) -> usize {
+        let second = crate::indirect::mesh_emu::turns()
+            && host().is_some_and(|h| h.mesh_emu_buffer(1).is_some() && h.mesh_emu_commands(1).is_some());
+        let (set, owed) = self.emu_turn.lock().unwrap_or_else(|e| e.into_inner()).next(second);
+        self.emu_record(set, owed);
+        set
+    }
+
+    /// polaris-port: `set`'s buffers in `bits` (`EMU_OUT`: the output buffer, readable by the
+    /// draw; `EMU_CMDS`: the commands, readable as arguments) are to go back to unordered
+    /// access before their next use or the list's end.
+    pub(crate) fn emu_owe(&self, set: usize, bits: u8) {
+        self.emu_turn.lock().unwrap_or_else(|e| e.into_inner()).owe(set, bits);
+    }
+
+    /// polaris-port: the transitions that put back what `set` owes in `bits`, taken (none owed
+    /// any more): for a barrier recorded at once.
+    pub(crate) fn emu_owed(&self, set: usize, bits: u8) -> Vec<D3D12_RESOURCE_BARRIER> {
+        let owed = self.emu_turn.lock().unwrap_or_else(|e| e.into_inner()).take(set, bits);
+        emu_back(set, owed)
+    }
+
+    /// polaris-port: [`HostList::emu_owed`] recorded as a barrier of its own, if anything.
+    pub(crate) fn emu_pay(&self, set: usize, bits: u8) {
+        let owed = self.emu_turn.lock().unwrap_or_else(|e| e.into_inner()).take(set, bits);
+        self.emu_record(set, owed);
+    }
+
+    fn emu_record(&self, set: usize, owed: u8) {
+        let back = emu_back(set, owed);
+        if !back.is_empty() {
+            // SAFETY: an open list; the buffers live as long as the host, in the states owed.
+            unsafe { self.list.ResourceBarrier(&back) };
+        }
+    }
+
     fn batches_common(&self) {
         let mut args = self.batch_args.lock().unwrap_or_else(|e| e.into_inner());
         let used = std::mem::take(&mut args.1).div_ceil(BATCHES) as usize;

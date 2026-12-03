@@ -1204,6 +1204,9 @@ pub(crate) struct State {
     calls: u64,
     #[cfg(feature = "diagnostics")]
     root_calls: u64,
+    /// polaris-port: of the title's calls, those that set a pipeline ([`State::note_indirect_run`]).
+    #[cfg(feature = "diagnostics")]
+    pipeline_calls: u64,
     #[cfg(feature = "diagnostics")]
     last_indirect: Option<LastIndirect>,
 }
@@ -1255,6 +1258,7 @@ fn empty_record() -> Option<&'static Empty> {
 struct LastIndirect {
     calls: u64,
     root_calls: u64,
+    pipeline_calls: u64,
     pipeline: usize,
     kind: u32,
     stride: u32,
@@ -1268,9 +1272,12 @@ struct LastIndirect {
 /// kind or stride; the first of their list; those of at most one record; those with a count in
 /// a buffer. How many could run as fewer, longer executions (diagnostics).
 /// (Then, of the root arguments that changed between two executions of one pipeline: tables,
-/// views, constants, others.)
+/// views, constants, others. Then, polaris-port: the mesh executions; those right after another
+/// mesh execution of any pipeline on the list with only pipeline and root argument sets between,
+/// which could have their phases recorded together, the converters of a run, its compute forms
+/// and its draws each behind one barrier: the runs' length.)
 #[cfg(feature = "diagnostics")]
-static INDIRECT_RUNS: [AtomicU64; 14] = [const { AtomicU64::new(0) }; 14];
+static INDIRECT_RUNS: [AtomicU64; 16] = [const { AtomicU64::new(0) }; 16];
 
 /// `LEONIDA_INDIRECT_RUNS=1` (diagnostics; off): [`INDIRECT_RUNS`] counted, which copies every indirect
 /// execution's root arguments. Standing at the test save on 2026-11-29 (RTX 4060 Ti, 1080 lines): about
@@ -1288,7 +1295,15 @@ fn indirect_runs_on() -> bool {
 /// For the frame-rate line: the title's indirect executions by what came between them ([`INDIRECT_RUNS`]).
 #[cfg(feature = "diagnostics")]
 pub(crate) fn indirect_runs_line(frames: f64) {
-    let n: [f64; 14] = std::array::from_fn(|i| INDIRECT_RUNS[i].swap(0, Ordering::Relaxed) as f64 / frames);
+    let n: [f64; 16] = std::array::from_fn(|i| INDIRECT_RUNS[i].swap(0, Ordering::Relaxed) as f64 / frames);
+    if n[14] > 0.0 {
+        tracing::info!(
+            "the title's indirect mesh executions per frame: {:.0}, {:.0} of them right after another on their list with only              pipeline and root argument sets between: runs of {:.1} on average (LEONIDA_INDIRECT_RUNS)",
+            n[14],
+            n[15],
+            n[14] / (n[14] - n[15]).max(1.0 / frames)
+        );
+    }
     if n[0] > 0.0 {
         tracing::info!(
             "the title's indirect executions per frame: {:.0}; after one of the same pipeline and signature on their list: {:.0} with no \
@@ -2502,6 +2517,10 @@ impl State {
     }
 
     pub(crate) fn set_pipeline(&mut self, pipeline: This) {
+        #[cfg(feature = "diagnostics")]
+        {
+            self.pipeline_calls += 1;
+        }
         self.pipeline = pipeline as usize;
         // A graphics pipeline set brings its own sample mask back (the console's sample mask of
         // `OMSetSampleMaskX` lasts until the next graphics pipeline; the title sets it again after
@@ -5380,7 +5399,7 @@ impl State {
         let Some(emu) = p.emulated.as_deref() else {
             return false;
         };
-        let Some((capacity, gpu)) = emulated_buffer(emu) else {
+        let Some(capacity) = emulated_buffer(emu) else {
             return false;
         };
         #[cfg(feature = "diagnostics")]
@@ -5388,12 +5407,13 @@ impl State {
         let mut done = 0;
         while done < x {
             let n = (x - done).min(capacity);
+            let set = list.emu_next();
             let ran = self.emulated_pass(
                 list,
                 emu,
                 mode,
-                None,
-                |l| {
+                set,
+                |l, gpu| {
                     let ctrl = [done, 0, capacity, 0];
                     // SAFETY: an open list with the compute form bound; the buffer lives as long
                     // as the host.
@@ -5412,6 +5432,10 @@ impl State {
                     }
                 },
             );
+            // Without turns the set goes back now, as the next pass takes it again.
+            if !crate::indirect::mesh_emu::turns() {
+                list.emu_pay(set, crate::host::EMU_OUT);
+            }
             if !ran {
                 return false;
             }
@@ -5446,14 +5470,15 @@ impl State {
             once!("an indirect mesh execution of an emulated pipeline without its command signatures or converter: dropped");
             return false;
         };
-        let Some((out, gpu, size)) = crate::host::host().and_then(|h| h.mesh_emu_buffer()) else {
+        let set = list.emu_next();
+        let Some((out, gpu, size)) = crate::host::host().and_then(|h| h.mesh_emu_buffer(set)) else {
             return false;
         };
         let Some((capacity, table_at)) = mesh_emu::layout(*size, emu.group_bytes) else {
             once!("an emulated mesh program's group needs more than its buffer (LEONIDA_MESH_EMU_MB): dropped");
             return false;
         };
-        let Some((cmds, cmds_gpu, _)) = crate::host::host().and_then(|h| h.mesh_emu_commands()) else {
+        let Some((cmds, cmds_gpu, _)) = crate::host::host().and_then(|h| h.mesh_emu_commands(set)) else {
             return false;
         };
         // The list's budget, charged as the clamp's records charge it (`mesh_emu`).
@@ -5480,8 +5505,8 @@ impl State {
         // what the mesh program reads by them) right before, and the converter read them while
         // those passes still ran. Left out where the list has had one and nothing since can
         // write (`mesh_emu::waits_left_out`); what our own passes write is ordered by their
-        // transitions (the output buffer back to unordered access after each draw, the
-        // commands after each execution).
+        // transitions (the set's output buffer and commands back to unordered access before
+        // the set is used again, `HostList::emu_next`).
         let wait = !(mesh_emu::waits_left_out() && self.waited_in(list));
         mesh_emu::EXECUTIONS[0].fetch_add(1, Ordering::Relaxed);
         if !wait {
@@ -5501,14 +5526,15 @@ impl State {
             l.SetComputeRootUnorderedAccessView(5, *gpu);
             l.Dispatch(1, 1, 1);
             // The commands made readable as arguments, and the table's writes seen by the
-            // compute form.
-            l.ResourceBarrier(&[crate::host::transition(cmds, UAV, ARGS), crate::host::uav_barrier(out)]);
+            // compute form; with them the other set put back from the last draw.
+            let mut barriers = vec![crate::host::transition(cmds, UAV, ARGS), crate::host::uav_barrier(out)];
+            barriers.extend(list.emu_owed(1 - set, crate::host::EMU_OUT | crate::host::EMU_CMDS));
+            l.ResourceBarrier(&barriers);
         }
+        list.emu_owe(set, crate::host::EMU_CMDS);
         // (the converter set a root signature and a pipeline of its own)
         self.clamped();
         let mut ran = true;
-        // The commands go back to unordered access with the output buffer after the last pass.
-        let back = crate::host::transition(cmds, ARGS, UAV);
         for pass in 0..passes {
             let at = u64::from(pass * mesh_emu::COMMAND);
             let table = mesh_emu::table_of(table_at, capacity, pass);
@@ -5516,13 +5542,13 @@ impl State {
                 list,
                 emu,
                 mode,
-                (pass + 1 == passes).then_some(&back),
+                set,
                 // SAFETY (both): an open list with the form bound; the commands buffer is readable
                 // as arguments and lives as long as the host, as does the output buffer.
-                |l| unsafe {
+                |l, gpu| unsafe {
                     let ctrl = [0, 0, capacity, table];
                     l.SetComputeRoot32BitConstants(emu.cs_ctrl, 4, ctrl.as_ptr().cast(), 0);
-                    l.SetComputeRootUnorderedAccessView(emu.cs_uav(), *gpu);
+                    l.SetComputeRootUnorderedAccessView(emu.cs_uav(), gpu);
                     l.ExecuteIndirect(dispatch_signature, 1, cmds, at, None, 0);
                 },
                 |l| unsafe {
@@ -5532,10 +5558,12 @@ impl State {
                 },
             );
             if !ran {
-                // SAFETY: as above.
-                unsafe { l.ResourceBarrier(&[back]) };
                 break;
             }
+        }
+        // Without turns the set goes back now, as the next draw takes it again.
+        if !mesh_emu::turns() {
+            list.emu_pay(set, crate::host::EMU_OUT | crate::host::EMU_CMDS);
         }
         if ran {
             self.emulated_drawn(list, p, 10, max);
@@ -5547,23 +5575,26 @@ impl State {
         ran
     }
 
-    /// One pass of an emulated mesh draw: the compute form bound with the draw's root arguments
-    /// and run by `compute` (which sets its control constants and the output buffer's UAV), the
-    /// output buffer made readable, the graphics form bound and `draw` run (which sets the
-    /// vertex shader's control constants), the buffer back to unordered access. False (the
-    /// buffer as it was) if a form could not be bound.
+    /// One pass of an emulated mesh draw on the set `set` of buffers ([`HostList::emu_next`]):
+    /// the compute form bound with the draw's root arguments and run by `compute` (which sets
+    /// its control constants and the output buffer's UAV, at the GPU address it is given), the
+    /// output buffer made readable (the other set put back in the same barrier), the graphics
+    /// form bound and `draw` run (which sets the vertex shader's control constants). The output
+    /// buffer then owes its way back to unordered access (the caller pays it at once without
+    /// turns, `crate::indirect::mesh_emu::turns`). False if a form could not be bound.
     fn emulated_pass(
         &mut self,
         list: &HostList,
         emu: &crate::pipeline::host::Emulated,
         mode: u8,
-        with_last: Option<&D3D12_RESOURCE_BARRIER>,
-        compute: impl FnOnce(&ID3D12GraphicsCommandList),
+        set: usize,
+        compute: impl FnOnce(&ID3D12GraphicsCommandList, u64),
         draw: impl FnOnce(&ID3D12GraphicsCommandList),
     ) -> bool {
+        use crate::host::{EMU_CMDS, EMU_OUT};
         const UAV: D3D12_RESOURCE_STATES = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
         const READ: D3D12_RESOURCE_STATES = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
-        let Some((buffer, gpu, _)) = crate::host::host().and_then(|h| h.mesh_emu_buffer()) else {
+        let Some((buffer, gpu, _)) = crate::host::host().and_then(|h| h.mesh_emu_buffer(set)) else {
             return false;
         };
         let l = &list.list;
@@ -5575,12 +5606,15 @@ impl State {
             crate::drops::note(Why::BindFailed);
             return false;
         }
-        compute(l);
-        // SAFETY: an open list; the buffer lives as long as the host.
-        unsafe { l.ResourceBarrier(&[crate::host::transition(buffer, UAV, READ)]) };
+        // (An earlier pass of the same execution left it readable.)
+        list.emu_pay(set, EMU_OUT);
+        compute(l, *gpu);
+        let mut barriers = vec![crate::host::transition(buffer, UAV, READ)];
+        barriers.extend(list.emu_owed(1 - set, EMU_OUT | EMU_CMDS));
+        // SAFETY: an open list; the buffers live as long as the host.
+        unsafe { l.ResourceBarrier(&barriers) };
+        list.emu_owe(set, EMU_OUT);
         if !self.prepare_for(list, false, true) {
-            // SAFETY: as above.
-            unsafe { l.ResourceBarrier(&[crate::host::transition(buffer, READ, UAV)]) };
             return false;
         }
         self.mesh_scissor(list, true, mode);
@@ -5593,14 +5627,6 @@ impl State {
             draw(l);
         } else {
             once!("emulated mesh draws left out, their compute forms run (LEONIDA_MESH_EMU_DRAW=0)");
-        }
-        // SAFETY: as above (and `with_last` the caller's, recorded in the same call).
-        unsafe {
-            let back = crate::host::transition(buffer, READ, UAV);
-            match with_last {
-                Some(other) => l.ResourceBarrier(&[back, std::mem::transmute_copy(other)]),
-                None => l.ResourceBarrier(&[back]),
-            }
         }
         self.mesh_scissor(list, false, mode);
         true
@@ -6869,6 +6895,18 @@ impl State {
         };
         INDIRECT_RUNS[0].fetch_add(1, Ordering::Relaxed);
         INDIRECT_RUNS[class].fetch_add(1, Ordering::Relaxed);
+        const MESH: u32 = 10;
+        if kind == MESH {
+            INDIRECT_RUNS[14].fetch_add(1, Ordering::Relaxed);
+            let state_only = self.last_indirect.as_ref().is_some_and(|l| {
+                l.kind == MESH
+                    && self.calls.saturating_sub(l.calls + 1)
+                        == (self.root_calls - l.root_calls) + (self.pipeline_calls - l.pipeline_calls)
+            });
+            if state_only {
+                INDIRECT_RUNS[15].fetch_add(1, Ordering::Relaxed);
+            }
+        }
         if max <= 1 {
             INDIRECT_RUNS[8].fetch_add(1, Ordering::Relaxed);
         }
@@ -6878,6 +6916,7 @@ impl State {
         self.last_indirect = Some(LastIndirect {
             calls: self.calls,
             root_calls: self.root_calls,
+            pipeline_calls: self.pipeline_calls,
             pipeline: self.pipeline,
             kind,
             stride,
@@ -7255,17 +7294,17 @@ fn emulated_indirect_on() -> bool {
     *ON.get_or_init(|| std::env::var_os("LEONIDA_MESH_EMU_INDIRECT").is_none_or(|v| v != "0"))
 }
 
-/// polaris-port: the groups the output buffer of emulated mesh programs holds of `emu`'s (at
-/// most 65,535: a dispatch's), and its GPU address. `None` (said once) if there is no buffer or
-/// not one group fits.
-fn emulated_buffer(emu: &crate::pipeline::host::Emulated) -> Option<(u32, u64)> {
-    let (_, gpu, size) = crate::host::host()?.mesh_emu_buffer()?;
+/// polaris-port: the groups an output buffer of emulated mesh programs holds of `emu`'s (at
+/// most 65,535: a dispatch's; both sets are of one size). `None` (said once) if there is no
+/// buffer or not one group fits.
+fn emulated_buffer(emu: &crate::pipeline::host::Emulated) -> Option<u32> {
+    let (_, _, size) = crate::host::host()?.mesh_emu_buffer(0)?;
     let capacity = u32::try_from(size / u64::from(emu.group_bytes.max(1))).unwrap_or(u32::MAX).min(65_535);
     if capacity == 0 {
         once!("an emulated mesh program's group needs more than its buffer (LEONIDA_MESH_EMU_MB): dropped");
         return None;
     }
-    Some((capacity, *gpu))
+    Some(capacity)
 }
 
 /// `DispatchX`: the counts are threads (the console's dispatch initiator bit

@@ -2410,6 +2410,9 @@ void main(uint3 g : SV_GroupID, uint i : SV_GroupIndex) {
     /// times another source of the converter. On the RX 580 (2026-12-03) the form before this
     /// one (a command with control constants a record, one thread laying them out) cost 42 us
     /// an execution of one record of 4 groups, 54 with a count of 4 and 185 with a count of 64.
+    /// This one, with one pass (`LEONIDA_MESH_EMU_PASSES=1`), 10.5, 11.5 and 21.5 us; without
+    /// the full wait 9.2, 10.5 and 19.6, and with two sets of buffers in turn (the transitions
+    /// back riding in the next execution's barrier, `mesh_emu::turns`) 7.9, 8.3 and 17.6.
     #[test]
     #[ignore]
     fn card_emulated_mesh_costs() {
@@ -2472,8 +2475,8 @@ float4 main(uint v : SV_VertexID, uint i : SV_InstanceID) : SV_Position {
         const GROUP_BYTES: u32 = 128 * 4;
         const OUT_BYTES: u64 = 1 << 20;
         let (capacity, table_at) = mesh_emu::layout(OUT_BYTES, GROUP_BYTES).unwrap();
-        let out = gpu.default_uav(OUT_BYTES);
-        let cmds = gpu.default_uav(mesh_emu::COMMANDS_BYTES);
+        let outs = [gpu.default_uav(OUT_BYTES), gpu.default_uav(OUT_BYTES)];
+        let cmdss = [gpu.default_uav(mesh_emu::COMMANDS_BYTES), gpu.default_uav(mesh_emu::COMMANDS_BYTES)];
         let (_args, args_ptr, args_gpu) = gpu.shared_buffer(1 << 16);
         let (_count, count_ptr, count_gpu) = gpu.shared_buffer(4);
         let (_budget, budget_ptr, budget_gpu) = gpu.shared_buffer(256);
@@ -2483,8 +2486,9 @@ float4 main(uint v : SV_VertexID, uint i : SV_InstanceID) : SV_Position {
         // SAFETY: plain transitions of our own buffers before any round.
         unsafe {
             let l = &gpu.list;
-            l.ResourceBarrier(&[crate::host::transition(&out, D3D12_RESOURCE_STATE_COMMON, UAV)]);
-            l.ResourceBarrier(&[crate::host::transition(&cmds, D3D12_RESOURCE_STATE_COMMON, UAV)]);
+            for b in outs.iter().chain(&cmdss) {
+                l.ResourceBarrier(&[crate::host::transition(b, D3D12_RESOURCE_STATE_COMMON, UAV)]);
+            }
         }
         gpu.submit_and_wait();
         const STRIDE: u32 = 12;
@@ -2492,13 +2496,16 @@ float4 main(uint v : SV_VertexID, uint i : SV_InstanceID) : SV_Position {
         // (what, the records the title asks for at most, the count it gives, groups a record)
         let shapes: [(&str, u32, Option<u32>, u32); 3] =
             [("1 record", 1, None, 4), ("64 slots, count 4", 64, Some(4), 2), ("256 slots, count 64", 256, Some(64), 1)];
-        // (what, full wait, converter, compute, draw)
-        let parts: [(&str, bool, bool, bool, bool); 5] = [
-            ("all of it", true, true, true, true),
-            ("no full wait", false, true, true, true),
-            ("converter alone (with its waits)", true, true, false, false),
-            ("compute and draw alone (commands kept)", false, false, true, true),
-            ("draw alone", false, false, false, true),
+        // (what, full wait, converter, compute, draw, two sets of buffers taking turns: an
+        // execution's transitions back ride with the next one's after its converter)
+        let parts: [(&str, bool, bool, bool, bool, bool); 7] = [
+            ("all of it", true, true, true, true, false),
+            ("no full wait", false, true, true, true, false),
+            ("no full wait, two sets in turn", false, true, true, true, true),
+            ("all of it, two sets in turn", true, true, true, true, true),
+            ("converter alone (with its waits)", true, true, false, false, false),
+            ("compute and draw alone (commands kept)", false, false, true, true, false),
+            ("draw alone", false, false, false, true, false),
         ];
         for (shape, max, count, groups) in shapes {
             // SAFETY: inside the mappings, which the card is not using.
@@ -2511,7 +2518,7 @@ float4 main(uint v : SV_VertexID, uint i : SV_InstanceID) : SV_Position {
             }
             let passes = mesh_emu::passes(max, capacity);
             let constants = [max, STRIDE, u32::from(count.is_some()), capacity, passes, table_at, 384 + 128, 384];
-            for (what, wait, convert, compute, draw) in parts {
+            for (what, wait, convert, compute, draw, paired) in parts {
                 let mut best = f64::MAX;
                 for _ in 0..4 {
                     // SAFETY: the budget buffer is not in use between submissions.
@@ -2525,17 +2532,33 @@ float4 main(uint v : SV_VertexID, uint i : SV_InstanceID) : SV_Position {
                         l.RSSetViewports(&[viewport]);
                         l.RSSetScissorRects(&[scissor]);
                         l.IASetPrimitiveTopology(windows::Win32::Graphics::Direct3D::D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-                        // Whether the commands are readable as arguments now.
-                        let mut as_args = false;
+                        // Per set: whether its commands are readable as arguments, its output
+                        // buffer readable by the draw.
+                        let mut as_args = [false; 2];
+                        let mut as_read = [false; 2];
+                        let back = |i: usize, as_args: &mut [bool; 2], as_read: &mut [bool; 2]| {
+                            let mut b = Vec::new();
+                            if as_args[i] {
+                                b.push(crate::host::transition(&cmdss[i], ARGS, UAV));
+                            }
+                            if as_read[i] {
+                                b.push(crate::host::transition(&outs[i], READ, UAV));
+                            }
+                            (as_args[i], as_read[i]) = (false, false);
+                            b
+                        };
                         for round in 0..ROUNDS {
+                            let set = if paired { round as usize % 2 } else { 0 };
+                            let (out, cmds) = (&outs[set], &cmdss[set]);
                             // Commands kept from the first round when the converter is left out.
                             let convert = convert || round == 0;
                             if wait {
                                 l.ResourceBarrier(&[full_wait()]);
                             }
                             if convert {
-                                if as_args {
-                                    l.ResourceBarrier(&[crate::host::transition(&cmds, ARGS, UAV)]);
+                                let mut before = back(set, &mut as_args, &mut as_read);
+                                if !before.is_empty() {
+                                    l.ResourceBarrier(&before);
                                 }
                                 l.SetComputeRootSignature(&converter.root);
                                 l.SetPipelineState(&converter.pso);
@@ -2546,36 +2569,54 @@ float4 main(uint v : SV_VertexID, uint i : SV_InstanceID) : SV_Position {
                                 l.SetComputeRootUnorderedAccessView(4, budget_gpu);
                                 l.SetComputeRootUnorderedAccessView(5, out.GetGPUVirtualAddress());
                                 l.Dispatch(1, 1, 1);
-                                l.ResourceBarrier(&[
-                                    crate::host::transition(&cmds, UAV, ARGS),
-                                    crate::host::uav_barrier(&out),
-                                ]);
-                                as_args = true;
+                                before = vec![crate::host::transition(cmds, UAV, ARGS), crate::host::uav_barrier(out)];
+                                if paired {
+                                    before.extend(back(1 - set, &mut as_args, &mut as_read));
+                                }
+                                l.ResourceBarrier(&before);
+                                as_args[set] = true;
                             }
                             for pass in 0..passes {
                                 let at = u64::from(pass * mesh_emu::COMMAND);
                                 if compute {
+                                    if as_read[set] {
+                                        l.ResourceBarrier(&back(set, &mut [false; 2], &mut as_read));
+                                    }
                                     l.SetComputeRootSignature(&form.root);
                                     l.SetPipelineState(&form.pso);
                                     let ctrl = [0, 0, capacity, mesh_emu::table_of(table_at, capacity, pass)];
                                     l.SetComputeRoot32BitConstants(0, 4, ctrl.as_ptr().cast(), 0);
                                     l.SetComputeRootUnorderedAccessView(1, out.GetGPUVirtualAddress());
-                                    l.ExecuteIndirect(&dispatch_signature, 1, &cmds, at, None, 0);
+                                    l.ExecuteIndirect(&dispatch_signature, 1, cmds, at, None, 0);
                                 }
                                 if draw {
-                                    l.ResourceBarrier(&[crate::host::transition(&out, UAV, READ)]);
+                                    if !as_read[set] {
+                                        l.ResourceBarrier(&[crate::host::transition(out, UAV, READ)]);
+                                        as_read[set] = true;
+                                    }
                                     l.SetGraphicsRootSignature(&vs_root);
                                     l.SetPipelineState(&draw_pso);
                                     let ctrl = [0, 0, capacity, 0];
                                     l.SetGraphicsRoot32BitConstants(0, 4, ctrl.as_ptr().cast(), 0);
                                     l.SetGraphicsRootShaderResourceView(1, out.GetGPUVirtualAddress());
-                                    l.ExecuteIndirect(&draw_signature, 1, &cmds, u64::from(mesh_emu::DRAWS) + at, None, 0);
-                                    l.ResourceBarrier(&[crate::host::transition(&out, READ, UAV)]);
+                                    l.ExecuteIndirect(&draw_signature, 1, cmds, u64::from(mesh_emu::DRAWS) + at, None, 0);
+                                    // As `indirect_emulated` without the sets: the output buffer
+                                    // back after each draw, the commands with it after the last.
+                                    if !paired && compute {
+                                        let b = if pass + 1 == passes {
+                                            back(set, &mut as_args, &mut as_read)
+                                        } else {
+                                            back(set, &mut [false; 2], &mut as_read)
+                                        };
+                                        l.ResourceBarrier(&b);
+                                    }
                                 }
                             }
                         }
-                        if as_args {
-                            l.ResourceBarrier(&[crate::host::transition(&cmds, ARGS, UAV)]);
+                        let mut end = back(0, &mut as_args, &mut as_read);
+                        end.extend(back(1, &mut as_args, &mut as_read));
+                        if !end.is_empty() {
+                            l.ResourceBarrier(&end);
                         }
                     }
                     let t = std::time::Instant::now();

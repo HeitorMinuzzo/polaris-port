@@ -246,6 +246,17 @@ pub(crate) fn waits_left_out() -> bool {
     *ON.get_or_init(|| !crate::switch::on("LEONIDA_MESH_EMU_WAIT_ALWAYS"))
 }
 
+/// Whether emulated mesh draws take turns between two sets of their buffers (output and
+/// commands, `crate::host::Host::mesh_emu_buffer`): the transitions that put one set back to
+/// unordered access ride in the next draw's barrier on the other set, or in the list's end
+/// (`crate::host::HostList::emu_next`). Each barrier is the card finishing all it was given;
+/// an indirect execution has two instead of three, a direct one one instead of two. On by
+/// default; `LEONIDA_MESH_EMU_TURNS=0` keeps one set, each draw putting it back at once.
+pub(crate) fn turns() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("LEONIDA_MESH_EMU_TURNS").is_none_or(|v| v != "0"))
+}
+
 /// For the frame-rate line: the executions and the waits they left out.
 pub(crate) fn line(frames: f64) {
     use std::sync::atomic::Ordering::Relaxed;
@@ -298,9 +309,75 @@ pub(crate) fn table_of(table_at: u32, capacity: u32, pass: u32) -> u32 {
     table_at + pass * capacity * ENTRY
 }
 
+/// An emulated mesh set's output buffer owes its way back from the draw's reading state.
+pub(crate) const OWE_OUT: u8 = 1;
+/// An emulated mesh set's commands owe their way back from the arguments state.
+pub(crate) const OWE_CMDS: u8 = 2;
+
+/// A host list's turns between the two sets of emulated mesh buffers ([`turns`]): the set the
+/// next draw takes, and what each set still owes of its way back to unordered access (bits
+/// [`OWE_OUT`], [`OWE_CMDS`]). A new recording starts with both sets in unordered access.
+#[derive(Default, Debug)]
+pub(crate) struct Turn {
+    next: usize,
+    owed: [u8; 2],
+}
+
+impl Turn {
+    /// The set the next draw takes (in turn 0 and 1 with `second`, 0 alone without it) and
+    /// what it still owes, taken: to be put back before the draw writes it.
+    pub(crate) fn next(&mut self, second: bool) -> (usize, u8) {
+        let set = if second { self.next } else { 0 };
+        self.next = if second { 1 - set } else { 0 };
+        (set, self.take(set, OWE_OUT | OWE_CMDS))
+    }
+
+    /// `set` owes `bits` from now on.
+    pub(crate) fn owe(&mut self, set: usize, bits: u8) {
+        self.owed[set] |= bits;
+    }
+
+    /// What `set` owes of `bits`, taken (owed no more).
+    pub(crate) fn take(&mut self, set: usize, bits: u8) -> u8 {
+        let owed = self.owed[set] & bits;
+        self.owed[set] &= !bits;
+        owed
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// polaris-port: with two sets the draws alternate, each set's debt from its last draw is
+    /// taken by the other set's next barrier, so a set is never written while it owes; with one
+    /// set every draw takes set 0 and gets back what it left owing.
+    #[test]
+    fn emulated_mesh_sets_take_turns_and_settle_their_debts() {
+        let mut t = Turn::default();
+        // An indirect execution on set 0: the commands owed from the converter's barrier, the
+        // output buffer from the draw's.
+        assert_eq!(t.next(true), (0, 0));
+        t.owe(0, OWE_CMDS);
+        t.owe(0, OWE_OUT);
+        // The next draw takes set 1, nothing owed there; its barrier takes set 0's debt.
+        assert_eq!(t.next(true), (1, 0));
+        assert_eq!(t.take(0, OWE_OUT | OWE_CMDS), OWE_OUT | OWE_CMDS);
+        t.owe(1, OWE_OUT);
+        // Set 0 again, owing nothing; set 1's debt is still there for this draw's barrier.
+        assert_eq!(t.next(true), (0, 0));
+        assert_eq!(t.take(1, OWE_OUT | OWE_CMDS), OWE_OUT);
+        // A draw that stopped before its barrier leaves its debt for the set's next use.
+        t.owe(0, OWE_OUT);
+        assert_eq!(t.next(true), (1, 0));
+        assert_eq!(t.next(true), (0, OWE_OUT));
+        // One set alone: always set 0, its debt handed back at its next use.
+        let mut one = Turn::default();
+        assert_eq!(one.next(false), (0, 0));
+        one.owe(0, OWE_CMDS | OWE_OUT);
+        assert_eq!(one.next(false), (0, OWE_CMDS | OWE_OUT));
+        assert_eq!(one.take(1, OWE_OUT | OWE_CMDS), 0);
+    }
 
     #[test]
     fn passes_are_as_many_as_needed() {

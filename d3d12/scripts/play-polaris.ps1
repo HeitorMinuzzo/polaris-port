@@ -80,7 +80,7 @@
 #                 more of the shared half until it ends, and about 2,600 of them were alive.
 # -Measure        Where a frame's time goes (a diagnostics run: do not read its frame rate): LEONIDA_TIMELINE writes three
 #                 timelines of 3 frames at -MeasureAt, +60 and +120 seconds, LEONIDA_CARD_SPANS=1 logs the card's own
-#                 time on our submissions (LEONIDA_OWN_STAMPS=1: on our own lists in them), and LEONIDA_PROFILE samples the runtime's threads (never the title's:
+#                 time on our submissions (LEONIDA_OWN_STAMPS=1: on our own lists in them; LEONIDA_INDIRECT_RUNS=1: the runs of mesh executions), and LEONIDA_PROFILE samples the runtime's threads (never the title's:
 #                 findings.md) every 10 ms from +150 to +270 s. The files go to the log folder as measure-<time>*.
 # -MeasureAt S    Seconds after the start of the first timeline (330 here): the world should be on screen by then.
 # -MeshPasses N   LEONIDA_MESH_EMU_PASSES=N (1 here, 0 leaves the runtime's 4; 1 to 16): passes of an indirect execution of an emulated mesh
@@ -163,6 +163,7 @@ if ($Measure) {
     $weak.LEONIDA_TIMELINE = "$MeasureAt+$($MeasureAt + 60)+$($MeasureAt + 120),3,$out-timeline.json"
     $weak.LEONIDA_CARD_SPANS = '1'
     $weak.LEONIDA_OWN_STAMPS = '1'
+    $weak.LEONIDA_INDIRECT_RUNS = '1'
     $weak.LEONIDA_PROFILE = "$($MeasureAt + 150),$($MeasureAt + 270),10,$out-profile.txt"
     $weak.LEONIDA_PROFILE_ONLY = 'leonida-submit,leonida-list,leonida-heap-sync,leonida-relay,leonida-land,leonida-records'
     Write-Host "-Measure: stay in the world until $([math]::Ceiling(($MeasureAt + 290) / 60)) minutes after the start; files: $out-*"

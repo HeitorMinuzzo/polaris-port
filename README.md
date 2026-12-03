@@ -30,8 +30,8 @@ Tested on one PC: Radeon RX 580 8 GB, Core i5-9400F, 16 GB of RAM, Windows 11.
 | 4. Fitting in 16 GB of RAM | **Working.** The memory the card shares with the CPU (half of the RAM on Windows) no longer runs out |
 | 5. Everything drawn, at a playable frame rate | **In progress** (see below) |
 
-What a run on the RX 580 looks like now (2026-12-03): the world is drawn at **about 2-3 frames a second**, with
-`Teste-Wave32.cmd`. What is still open:
+What a run on the RX 580 looks like now (2026-12-03): the world is drawn at **about 4 frames a second** (a frame
+takes 230-240 ms standing still), with `Teste-Wave32.cmd`. What is still open:
 
 - **The anti-aliasing (TAA) resolve** and three other compute shaders are written for groups of several 32-lane
   console waves. On a 64-lane card they only run with a test switch (`-Wave32Shared`) that puts two console waves in
@@ -39,7 +39,11 @@ What a run on the RX 580 looks like now (2026-12-03): the world is drawn at **ab
   the picture may be wrong in places. A proper half-wave lowering is next.
 - **Some character and vehicle materials** (~50 draws a frame) still fail to translate on a card without
   barycentrics ("no input row left").
-- **Speed**: a frame takes 350-730 ms, more of it on the CPU (preparing the command lists) than on the GPU.
+- **Speed**: the card is busy almost the whole frame (about 228 ms of it), and nearly all of that is the game's own
+  work: the runtime's own lists take about 10 ms. The largest part is the emulated mesh shaders: some 3,800 small
+  draws a frame, each separated from the next by barriers, where the card waits until everything it was given is
+  done. Recording runs of them together, phase by phase, is the next step. Keep the browser and other programs
+  closed: with 16 GB of RAM the game leaves only 2-3 GB to spare, and less makes it stall for seconds.
 
 ## Fixes made for the RX 580
 
@@ -52,6 +56,10 @@ These are the main changes so far, each found from a crash, hang or missing pict
 | Shared memory full of copies of title memory | Windows of title memory get a side in the card's own memory, room kept for them (`-CardWindowsMB`, `-ReserveCard`), and their CPU side is plain memory (`LEONIDA_WINDOWS_PLAIN`) |
 | Black world under the HUD | The TAA resolve was refused by the translator (test switch above) |
 | No hair, no particle effects | The card has no barycentrics: a geometry shader of ours now gives the pixel shader its weights and the other vertices' values (`emit/bary.rs`) |
+| A frame of about 400 ms | The emulated indirect mesh draws ran in up to 4 passes each; one pass is enough here (`-MeshPasses 1`, the launcher's default): about 230 ms |
+| Each emulated indirect mesh draw cost the card 75-85 µs | Their commands set root constants, which the AMD driver builds on the card (~35 µs each). A converter of ours now lays each record's groups out in a table and writes plain dispatch and draw commands: 26-42 µs |
+| About 3,000 full waits a frame | An emulated mesh draw waited for every earlier shader write even right after another wait; it now waits only when something since may have written (`LEONIDA_MESH_EMU_WAIT_ALWAYS=1` waits always) |
+| One barrier more than needed per emulated mesh draw | Two sets of their buffers take turns, so a set goes back to its first state in the next draw's barrier (`LEONIDA_MESH_EMU_TURNS=0` keeps one set) |
 
 ## Requirements
 
@@ -91,7 +99,9 @@ the Series S profile and dynamic resolution from 540 lines:
 ```
 
 On an RX 580, the shortcuts in [`d3d12/scripts/rx580`](d3d12/scripts/rx580/README.md) are easier: each asks once
-where your copy is. Today, `Teste-Wave32.cmd` is the one that draws the world.
+where your copy is. Today, `Teste-Wave32.cmd` is the one that draws the world. `Teste-Medir.cmd` runs the same
+setup and writes where each frame's time goes (stand still in the world for about 10 minutes); `Teste-MedirPlaca.cmd`
+times each of the game's commands on the card.
 
 | Option | What it does |
 |---|---|
@@ -108,6 +118,9 @@ where your copy is. Today, `Teste-Wave32.cmd` is the one that draws the world.
 | `-ReserveCard 1` | keeps the card's room for those windows ahead of textures (1 by default; 0 turns it off) |
 | `-IdleShed 1` | idle host lists give their command allocators back (1 by default; 0 turns it off) |
 | `-Wave32Shared` | runs compute shaders of several 32-lane console waves two to a 64-lane wave (a test: brings the world back, may be wrong in places) |
+| `-MeshPasses 1` | passes of an emulated indirect mesh draw (1 by default; 0 leaves the runtime's 4) |
+| `-Measure` | a diagnostics run: timelines of a few frames, the card's time on the runtime's own lists and on the game's, the runs of mesh draws, and a profile of the runtime's threads, into the log folder (do not read its frame rate) |
+| `-CardTiming` | times each of the game's commands on the card, by kind (a slow diagnostics run) |
 | `-DryRun` | shows the settings that would be used, and stops |
 
 `-Fsr` needs AMD's signed DLL, `amd_fidelityfx_upscaler_dx12.dll` (FidelityFX SDK 2.x, `signedbin` folder, on AMD's
@@ -139,7 +152,12 @@ quarter on the RX 580, and kept memory steady.
   - for 16 GB of RAM: idle host lists give their command allocators back (`LEONIDA_IDLE_SHED`), and the CPU side of
     windows with a side on the card is plain memory (`LEONIDA_WINDOWS_PLAIN`);
   - the emulated indirect mesh draws use the command signatures of the pipeline form that is bound (the RX 580's
-    first-frame hang).
+    first-frame hang);
+  - the indirect path of the emulated mesh draws is this fork's own: a converter shader
+    (`indirect/mesh_emu.rs`) lays out the groups of every record in a table and writes plain commands without root
+    constants, the draws wait for earlier writes only when needed, and two sets of buffers take turns;
+  - diagnostics for a slow card: `LEONIDA_OWN_STAMPS` (the card's time on the runtime's own lists, now with the
+    state preludes), `LEONIDA_INDIRECT_RUNS` (how many mesh draws come in a row) and the launcher's `-Measure`.
 - From [bymsec/victory-rx580](https://github.com/bymsec/victory-rx580), made for the RX 580:
   - `leonida-loader`: `LEONIDA_PATCH`, byte patches written into the game's image in memory, each checked against the
     expected bytes (the idea comes from LilBigJP/ztrx-ps5-save-import; the quality settings from
@@ -150,8 +168,9 @@ quarter on the RX 580, and kept memory steady.
     game's mesh shader becomes a compute shader that writes vertices and primitives to a buffer, and a vertex shader
     draws them; indirect calls go through a small shader that writes each pass's commands. On by itself when the card
     has no mesh shaders (`LEONIDA_MESH_EMULATE=1` forces it, `=0` turns it off; `LEONIDA_MESH_EMU_MB` and
-    `LEONIDA_MESH_EMU_PASSES` set the buffer size and the passes). Ported from Simo (@Nharzallah)'s SimLauncher code,
-    as victory-rx580 carries it, on EduBertozzi's original design.
+    `LEONIDA_MESH_EMU_PASSES` set the buffer size and the passes). The compute and vertex shaders that emulate a mesh
+    shader are ported from Simo (@Nharzallah)'s SimLauncher code, as victory-rx580 carries it, on EduBertozzi's
+    original design; the indirect path was rewritten here (above).
 - `leonida-hle`: `LEONIDA_RAM_MB`, a cap on the process's working set (`auto`: follows free RAM, leaving
   `LEONIDA_RAM_FREE_MB` available), ported from [xcl-dev/xcl](https://github.com/xcl-dev/xcl)'s `ram_budget.rs`.
 - `d3d12/scripts/play-polaris.ps1` and `d3d12/scripts/rx580`: the launcher and shortcuts for modest PCs.
@@ -171,7 +190,8 @@ This project is a fork and carries on the work of many people, under the same li
   priority for the RX 580; and, through it, [ToLIManl/VIctory-Hydra](https://github.com/ToLIManl/VIctory-Hydra) and
   [LilBigJP/ztrx-ps5-save-import](https://github.com/LilBigJP/ztrx-ps5-save-import).
 - Simo (@Nharzallah), author of SimLauncher, whose emulated mesh shader code (as victory-rx580 carries it) is the base
-  of step 3; and EduBertozzi, whose original design that emulation follows.
+  of step 3: the compute and vertex shaders a mesh shader becomes; and EduBertozzi, whose original design that
+  emulation follows. The indirect path, its converter and the performance work since are this fork's.
 - [xcl-dev/xcl](https://github.com/xcl-dev/xcl) (GPL-3.0-or-later): the process RAM cap (`ram_budget.rs`).
 - TaynanGT/Vice-Tay and trustno1-coder/VIctory-NVIDIA: the card budget reserve and the command allocator trim the
   memory work builds on.

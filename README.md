@@ -109,9 +109,9 @@ times each of the game's commands on the card.
 | `-NoWaterLight` | leaves out the water's light passes: darker water, less GPU work |
 | `-StreamBound` | copies vertices only up to the next texture: less video memory, but a mistake shows as warped models |
 | `-Fsr` | AMD FSR 3.1 makes the 1080-line picture instead of the game's upscaler (see below) |
-| `-Fsr -FsrFrom 540` | the height FSR starts from (720 by default, quality mode; 540 is performance mode) |
+| `-Fsr -FsrFrom 720` | the height FSR starts from: 720 only (the game's FidelityFX path takes 1280x720 and nothing lower; 540 ended the game) |
 | `-Patches lowest` | lower quality written into the game's code in memory: `low` (default) lowers volumetrics, detail distance, trees, water, reflections and terrain; `lowest` also removes sun shadows; `none` leaves it as the game sets it. Files on disk are not touched, and nothing is written if a site does not have the expected bytes |
-| `-Skip balanced` | groups of passes left out ([list](d3d12/scripts/skip/README.md)): `bvhskin,killfx` by default; `balanced` also removes clouds, fog, far shadows, blood and impact particles; `none` removes nothing |
+| `-Skip balanced` | groups of passes left out ([list](d3d12/scripts/skip/README.md)): `bvhskin,killfx,fog,spsetup` by default (clouds and fog, and the screen probes' main ray setup: about 8% of a frame, indoors the picture the same); `-Skip bvhskin,killfx` brings clouds and fog back; `balanced` also removes ground fog, cloud baking, far shadows, blood and impact particles; `none` removes nothing |
 | `-TitleHighest as-set` | the priority of the game's "highest" threads (-1 by default, below normal: on 6 cores they took every core and starved the threads the frame waits for) |
 | `-Ram auto` | caps the process's working set so RAM stays free (an eighth of the PC's RAM: 2 GB of 16 GB). A number is a fixed cap in MB; `off` (default) sets none |
 | `-CardWindowsMB 3072` | how much of the windows of title memory go to the card's memory (3072 by default; 0 turns it off) |

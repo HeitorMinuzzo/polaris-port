@@ -1,0 +1,2 @@
+# spsetup: the screen probes' main ray setup pass (one of sprays), the one A/B measured on the RX 580
+39f0e9aeb156a61c

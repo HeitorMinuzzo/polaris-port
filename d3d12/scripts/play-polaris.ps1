@@ -23,11 +23,14 @@
 #                 lines through its FidelityFX path and AMD's PC upscaler takes that dispatch. Needs AMD's signed
 #                 amd_fidelityfx_upscaler_dx12.dll (FidelityFX SDK 2.x, signedbin) in -FidelityFxDir (default
 #                 d3d12\amd-sdk\FidelityFX\bin, or LEONIDA_FIDELITYFX_DIR). Without it, the plain path as before.
-#                 -FsrFrom        the render height FSR upscales from (default 720: FSR's quality mode; 540 performance).
+#                 -FsrFrom        the render height FSR upscales from: 720 only (the title takes no other).
 # -Skip           groups of passes left out (scripts\skip\README.md), by name
-# and comma: default bvhskin,killfx (ray-tracing skinning, which no ray here uses, and the death
-#                 screen effect that came before that fork's GPU hangs); 'balanced' is that fork's preset (also
-#                 clouds, fog, far shadows, blood and hit particles); 'none' leaves every pass in.
+# and comma: default bvhskin,killfx,fog,spsetup (ray-tracing skinning, which no ray here uses; the death
+#                 screen effect that came before that fork's GPU hangs; clouds and fog; and the screen probes' main
+#                 ray setup pass: in a cell 307 ms a frame with fog and spsetup, 282 without, the room the same in
+#                 pictures); 'balanced' is that fork's preset (also ground fog, cloud baking, far shadows, blood
+#                 and hit particles); 'none' leaves every pass in.
+#                 For the clouds and the haze outdoors back: -Skip bvhskin,killfx
 #                 -TitleHighest   the priority of the title's "highest" job threads (default -1, below normal: on six cores they held
 # every core and the threads the frame waits for stalled; 'as-set' as the title
 #                 sets them).
@@ -94,7 +97,7 @@
 #                 A timing test: the picture is wrong in the phases that leave something out.
 #                 All of it is a starting point, not a measurement on an RX 580: compare with the F3 panel.
 param(
-    [string]$Skip = 'bvhskin,killfx',
+    [string]$Skip = 'bvhskin,killfx,fog,spsetup',
     [ValidateSet('-2', '-1', '0', '1', 'as-set')][string]$TitleHighest = '-1',
     [ValidateSet('low', 'lowest', 'none')][string]$Patches = 'low',
     [ValidatePattern('^(off|auto|[0-9]+)$')][string]$Ram = 'off',
@@ -123,7 +126,9 @@ param(
     [switch]$StreamBound,
     [ValidateSet('1080', '720', '540', '480')][string]$Lowest = '540',
     [switch]$Fsr,
-    [ValidateSet('720', '648', '540', '432', '360')][string]$FsrFrom = '720',
+    # Only 720: the title's FidelityFX path takes a render size of 1280x720 (or 1920x1080) and nothing else; 540
+    # ended the title (its own words: "maxRenderSize must be 1280x720", then a division by zero).
+    [ValidateSet('720')][string]$FsrFrom = '720',
     [string]$FidelityFxDir,
     [hashtable]$More = @{}
 )
@@ -192,7 +197,7 @@ if ($Measure) {
     $weak.LEONIDA_PROFILE_ONLY = 'leonida-submit,leonida-list,leonida-heap-sync,leonida-relay,leonida-land,leonida-records'
     Write-Host "-Measure: stay in the world until $([math]::Ceiling(($MeasureAt + 290) / 60)) minutes after the start; files: $out-*"
 }
-if ($Skip -eq 'balanced') { $Skip = 'bvhskin,killfx,fog,fogvol,cloudbake,farshadow,bloodcut,blooddecal,ptfxhit' }
+if ($Skip -eq 'balanced') { $Skip = 'bvhskin,killfx,fog,spsetup,fogvol,cloudbake,farshadow,bloodcut,blooddecal,ptfxhit' }
 if ($Skip -and $Skip -ne 'none') {
     $files = foreach ($group in $Skip -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ }) {
         $file = Join-Path $PSScriptRoot "skip\$group.txt"

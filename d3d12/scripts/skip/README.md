@@ -5,20 +5,20 @@ Lists of shader hashes whose draws and dispatches can be left out, a group per f
 `scripts\play-polaris.ps1 -Skip <group,group>`. Each file holds 16-digit hashes, one per line, and `#` comments.
 They hold shader hashes only, nothing of the game.
 
-They come (`rx580/skip`), which gathered them on an RX 580 from
-the lists of another fork (`bvh_skinning`, light probes), another fork's, and
-groups by shader name. Their `rt` group is this tree's `rt_off_hashes.txt` and is not repeated here. What leaving a
-group out did there (its mod menu's own words):
+They were gathered on an RX 580 from the lists of other forks (`bvh_skinning`, light probes) and from
+groups by shader name. The `rt` group is this tree's `rt_off_hashes.txt` and is not repeated here. What leaving a
+group out did there:
 
 | Group | What it is | Left out there |
 |---|---|---|
 | `bvhskin` | ray-tracing skinning of characters | no visual loss seen |
 | `killfx` | the screen effect when someone dies | before the RX 580's GPU hangs there; none seen without it in two sessions |
-| `fog` | clouds and fog, all of it | no clouds, big gain |
+| `fog` | clouds and fog, all of it | no clouds, big gain; left out by default in `play-polaris.ps1` (indoors only the haze over the view through windows goes) |
 | `fogvol` | ground fog | may leave ghosts |
 | `cloudbake` | cloud data and sky light | clouds freeze |
 | `farshadow` | far shadows | no gain |
 | `sptrace`, `sprays`, `spfilter`, `spinject` | screen probes: ray trace, ray setup, filter, inject | light stays (there; in this tree leaving the screen-probe traces out left their outputs as garbage) |
+| `spsetup` | the screen probes' main ray setup pass (`39f0e9aeb156a61c`, one of `sprays`) | left out by default in `play-polaris.ps1`: in a cell, 4% of the frame on its own and 8% with `fog`, the room's light the same in pictures A and B |
 | `probegather`, `probes` | world probes: gather, all | may lose shadow light |
 | `refl` | reflections | no gain, may leave ghosts |
 | `dof` | blur, lens, skin light | no gain, leaves ghosts |

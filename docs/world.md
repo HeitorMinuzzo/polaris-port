@@ -347,7 +347,7 @@ that was a lower bound, and the full pass settles the extrapolation. See
 coverage.
 
 The full count is lower than the other map decoder's published 30,785 map files / 2,249,490 entities, and the whole difference is now accounted for map by map (see
-[world_census.md](world_census.md#the-sixng-difference-map-by-map)). The 23,528 maps both count agree
+[world_census.md](world_census.md#the-other-map-decoder-difference-map-by-map)). The 23,528 maps both count agree
 on every entity count. The other map decoder also counts 7,257 `0x7a` resources that have `CEntityDef` objects but no
 `CMapData` struct: 961 interior archetype resources (`CMloArchetypeDef`, 540,665 entities in interior
 space) and 6,296 `35abc248` entity groups (39,622 entities in group-local space). It misses 7 maps

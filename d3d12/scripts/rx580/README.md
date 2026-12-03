@@ -7,7 +7,7 @@ Opções extras vão depois do nome, por exemplo `Jogar.cmd -Log -ScratchFloor -
 
 | Arquivo | O que faz |
 |---|---|
-| `Jogar.cmd` | Abre o jogo com os ajustes da RX 580 |
+| `Jogar.cmd` | Abre o jogo com os ajustes da RX 580. Por padrão sem nuvens e neblina (grupo `fog`) e sem o preparo de raios principal das sondas de tela (`spsetup`): ~8% do quadro na cela, com a sala igual nas fotos. Para trazer as nuvens e a névoa de volta: `Jogar.cmd -Skip bvhskin,killfx` |
 | `Jogar-RamAuto.cmd` | O mesmo, com o limite de RAM automático (`-Ram auto`). Numa RX 580 a GPU travou duas vezes logo depois de ele apertar o jogo a 4 GB: compare com `Jogar.cmd` |
 | `Precompilar.cmd` | Traduz os shaders e prepara as pipelines, sem abrir o jogo |
 | `Diagnostico.cmd` | Com log e breadcrumbs do DRED (`-Dred light`): diz em que lista e comando a GPU parou |

@@ -9850,6 +9850,7 @@ impl HostList {
         let recorded = unsafe {
             (if fresh { Ok(()) } else { allocator.Reset() }).and_then(|()| {
                 list.Reset(allocator, None)?;
+                let stamp = host().and_then(|h| ownstamps::begin(h, list, ownstamps::Kind::Prelude));
                 if !aliasing.is_empty() {
                     list.ResourceBarrier(&aliasing);
                 }
@@ -9867,6 +9868,10 @@ impl HostList {
                 if !barriers.is_empty() {
                     list.ResourceBarrier(&barriers);
                 }
+                if let Some(h) = host() {
+                    ownstamps::end(h, list, stamp);
+                }
+                ownstamps::later(stamp);
                 list.Close()
             })
         };

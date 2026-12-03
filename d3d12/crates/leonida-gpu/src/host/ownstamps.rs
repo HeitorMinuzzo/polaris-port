@@ -1,6 +1,7 @@
 //! Diagnostics (`LEONIDA_OWN_STAMPS=1`; off by default): what our own lists in the card's queue take of the card,
 //! per frame: the sends to copies in the card's memory with their hash passes ([`Host::card_before`]'s list), the
-//! copies between copies ([`cross`]) and the compares behind a submission's lists. A timestamp at the start of such a
+//! copies between copies ([`cross`]), the compares behind a submission's lists and the state preludes in front of the
+//! title's lists. A timestamp at the start of such a
 //! list and one at its end (both written when everything ahead of them on the queue is done), resolved into memory
 //! the PC reads, read when the submission has run (`Host::card_done`). The frame-rate line gives the sums.
 //!
@@ -22,9 +23,13 @@ pub(super) enum Kind {
     Sends = 0,
     Cross = 1,
     Compare = 2,
+    /// The state preludes in front of the title's lists (`Host::prelude`):
+    /// their transitions, twin copies and texture uploads. Read when their
+    /// stamps are in ([`later`]).
+    Prelude = 3,
 }
 
-const KINDS: usize = 3;
+const KINDS: usize = 4;
 
 /// Pairs of stamps, used in turn (a frame takes some fifty).
 const PAIRS: u32 = 4096;
@@ -82,6 +87,10 @@ pub(super) unsafe fn begin(host: &Host, list: &ID3D12GraphicsCommandList, kind: 
     }
     let s = stamps(host)?;
     let pair = NEXT.fetch_add(1, Ordering::Relaxed) % PAIRS;
+    // A pair read when its stamps are in ([`later`]) starts from nothing:
+    // its last use was thousands of lists ago, long done.
+    // SAFETY: the mapping holds two tick counts per pair.
+    unsafe { (s.back.1 as *mut [u64; 2]).add(pair as usize).write_volatile([0, 0]) };
     // SAFETY: the caller's; the index is in the heap.
     unsafe { list.EndQuery(&s.heap, D3D12_QUERY_TYPE_TIMESTAMP, 2 * pair) };
     Some((pair, kind))
@@ -113,10 +122,47 @@ pub(super) fn read(stamps: &[Stamp]) {
         if b < a || a == 0 {
             continue;
         }
-        let us = ((b - a) as f64 / s.ticks_per_ms * 1000.0) as u64;
-        TAKEN[kind as usize][0].fetch_add(1, Ordering::Relaxed);
-        TAKEN[kind as usize][1].fetch_add(us, Ordering::Relaxed);
+        count(s, kind, a, b);
     }
+}
+
+fn count(s: &Stamps, kind: Kind, a: u64, b: u64) {
+    let us = ((b - a) as f64 / s.ticks_per_ms * 1000.0) as u64;
+    TAKEN[kind as usize][0].fetch_add(1, Ordering::Relaxed);
+    TAKEN[kind as usize][1].fetch_add(us, Ordering::Relaxed);
+}
+
+/// Stamped lists whose submission is not followed to its end here (the
+/// preludes): read once both stamps are in.
+static LATER: std::sync::Mutex<Vec<Stamp>> = std::sync::Mutex::new(Vec::new());
+
+/// `stamp`'s list is read when its stamps are in.
+pub(super) fn later(stamp: Option<Stamp>) {
+    if let Some(stamp) = stamp {
+        let mut later = LATER.lock().unwrap_or_else(|e| e.into_inner());
+        // (Some thousand lists behind: their pairs are being used again.)
+        if later.len() < PAIRS as usize / 2 {
+            later.push(stamp);
+        }
+    }
+}
+
+/// Counts the lists of [`later`] whose stamps are in.
+fn read_later() {
+    let Some(Some(s)) = STAMPS.get() else {
+        return;
+    };
+    LATER.lock().unwrap_or_else(|e| e.into_inner()).retain(|&(pair, kind)| {
+        // SAFETY: as in `read`; a pair not yet written reads zeros.
+        let [a, b] = unsafe { (s.back.1 as *const [u64; 2]).add(pair as usize).read_volatile() };
+        if a == 0 || b == 0 {
+            return true;
+        }
+        if b >= a {
+            count(s, kind, a, b);
+        }
+        false
+    });
 }
 
 /// For the frame-rate line.
@@ -124,18 +170,21 @@ pub(super) fn line(frames: f64) {
     if !on() {
         return;
     }
+    read_later();
     let t: Vec<(f64, f64)> = TAKEN
         .iter()
         .map(|k| (k[0].swap(0, Ordering::Relaxed) as f64 / frames, k[1].swap(0, Ordering::Relaxed) as f64 / 1e3 / frames))
         .collect();
     tracing::info!(
         "our own lists on the card per frame (LEONIDA_OWN_STAMPS): sends and their hash passes {:.2} ms in {:.1} lists, \
-         copies between copies {:.2} ms in {:.1}, compares behind submissions {:.2} ms in {:.1}",
+         copies between copies {:.2} ms in {:.1}, compares behind submissions {:.2} ms in {:.1}, state preludes in front of the title's lists {:.2} ms in {:.1}",
         t[0].1,
         t[0].0,
         t[1].1,
         t[1].0,
         t[2].1,
-        t[2].0
+        t[2].0,
+        t[3].1,
+        t[3].0
     );
 }

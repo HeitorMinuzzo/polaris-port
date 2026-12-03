@@ -17,6 +17,7 @@ Opções extras vão depois do nome, por exemplo `Jogar.cmd -Log -ScratchFloor -
 | `Teste-MeshUmPixel.cmd` | Desenhos de mesh rodam os shaders, mas pintam só 1 pixel (se não travar, o problema é a quantidade de pixels que eles cobrem) |
 | `Teste-LacoCurto.cmd` | Laços dos shaders cortados em 4096 voltas (se não travar, o problema é um laço rodando até o limite). A primeira abertura retraduz todos os shaders |
 | `Teste-SemCopia.cmd` | Janelas de memória do jogo entregues à placa sem cópia (experimental: menos RAM) |
+| `Teste-ListasCurtas.cmd` | Alocadores de comandos renovados a cada 5 s em vez de 30 (menos memória compartilhada com a placa) |
 | `Teste-SemMesh.cmd` | Emulação de mesh desligada (teste de travamento; falta geometria) |
 | `pagefile-late.ps1` | Ativa um arquivo de paginação num segundo disco que o Windows não cria no boot (veja o começo do arquivo) |
 

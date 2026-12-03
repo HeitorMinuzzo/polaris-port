@@ -64,6 +64,8 @@
 #                 that goes away came from loops run to the limit). Every shader is translated again on the first start.
 # -InPlace        LEONIDA_INPLACE=1: windows of title memory outside buffers are given to the card as the title's own memory
 #                 instead of copies in memory shared with the card (experimental: less RAM; their pages stay locked in it).
+# -TrimS N        LEONIDA_ALLOCATOR_TRIM_S=N: command allocators (and idle host lists) older than N seconds are taken anew
+#                 (30 without it; 5 the least). An allocator keeps the memory of the most its list ever recorded.
 # All of it is a starting point, not a measurement on an RX 580: compare with the F3 panel.
 param(
     [string]$Skip = 'bvhskin,killfx',
@@ -80,6 +82,7 @@ param(
     [switch]$MeshOnePixel,
     [int]$LoopLimit = 0,
     [switch]$InPlace,
+    [int]$TrimS = 0,
     [switch]$NoWaterLight,
     [switch]$StreamBound,
     [ValidateSet('1080', '720', '540', '480')][string]$Lowest = '540',
@@ -109,6 +112,7 @@ if ($NoEmuDraw) { $weak.LEONIDA_MESH_EMU_DRAW = '0' }
 if ($MeshOnePixel) { $weak.LEONIDA_MESH_TEST = 'scissor' }
 if ($LoopLimit -gt 0) { $weak.LEONIDA_SHADER_LOOP_LIMIT = "$LoopLimit" }
 if ($InPlace) { $weak.LEONIDA_INPLACE = '1' }
+if ($TrimS -gt 0) { $weak.LEONIDA_ALLOCATOR_TRIM_S = "$TrimS" }
 if ($Skip -eq 'balanced') { $Skip = 'bvhskin,killfx,fog,fogvol,cloudbake,farshadow,bloodcut,blooddecal,ptfxhit' }
 if ($Skip -and $Skip -ne 'none') {
     $files = foreach ($group in $Skip -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ }) {

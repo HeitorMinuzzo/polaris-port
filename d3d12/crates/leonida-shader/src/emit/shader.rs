@@ -18,7 +18,8 @@ pub const ROOT_CBV_SPACE: u32 = 1;
 pub const MESH_EMU_SPACE: u32 = 2;
 /// The dwords of the emulated mesh control constants (`b0` in [`MESH_EMU_SPACE`]): the title's
 /// first group of the dispatch, the first output slot it writes, the slots the output buffer
-/// holds, and one unused.
+/// holds, and where a table of each slot's group begins in the output buffer (0: none, the
+/// groups counted from the first; an indirect execution's, the D3D12 runtime's `mesh_emu`).
 pub const MESH_EMU_CONSTANTS: u32 = 4;
 
 /// The payload a translated mesh shader declares (and never reads) with `LEONIDA_MESH_AMPLIFY`

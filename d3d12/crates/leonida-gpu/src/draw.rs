@@ -5422,8 +5422,10 @@ impl State {
 
     /// polaris-port: an indirect mesh execution of up to `max` records `stride` bytes apart
     /// from GPU address `args` (their count at `count`, if the title gives one) with an emulated
-    /// pipeline: the converter (`crate::indirect::mesh_emu`) writes the passes' commands, and
-    /// each pass runs the compute form's and then the vertex shader's.
+    /// pipeline: the converter (`crate::indirect::mesh_emu`) lays the records' groups out (a
+    /// table of each group's number in its record, in the output buffer) and writes each pass's
+    /// dispatch and draw; each pass then runs the compute form's dispatch and the vertex
+    /// shader's draw.
     fn indirect_emulated(
         &mut self,
         list: &HostList,
@@ -5439,14 +5441,18 @@ impl State {
         if max == 0 {
             return true;
         }
-        let (Some((cs_signature, draw_signature)), Some((root, pso))) = (&emu.signatures, mesh_emu::converter()) else {
+        let (Some((dispatch_signature, draw_signature)), Some((root, pso))) = (mesh_emu::signatures(), mesh_emu::converter()) else {
             once!("an indirect mesh execution of an emulated pipeline without its command signatures or converter: dropped");
             return false;
         };
-        let Some((capacity, gpu)) = emulated_buffer(emu) else {
+        let Some((out, gpu, size)) = crate::host::host().and_then(|h| h.mesh_emu_buffer()) else {
             return false;
         };
-        let Some((cmds, cmds_gpu, cmds_size)) = crate::host::host().and_then(|h| h.mesh_emu_commands()) else {
+        let Some((capacity, table_at)) = mesh_emu::layout(*size, emu.group_bytes) else {
+            once!("an emulated mesh program's group needs more than its buffer (LEONIDA_MESH_EMU_MB): dropped");
+            return false;
+        };
+        let Some((cmds, cmds_gpu, _)) = crate::host::host().and_then(|h| h.mesh_emu_commands()) else {
             return false;
         };
         // The list's budget, charged as the clamp's records charge it (`mesh_emu`).
@@ -5458,23 +5464,22 @@ impl State {
             once!("an indirect mesh execution of an emulated pipeline with unaligned records: dropped");
             return false;
         }
-        let Some((passes, draw_at)) = mesh_emu::passes(max, capacity, *cmds_size) else {
-            once!(max, "an indirect mesh execution of more records than the emulated commands buffer holds: dropped");
-            return false;
-        };
+        let passes = mesh_emu::passes(max, capacity);
         #[cfg(feature = "diagnostics")]
         list.note_op(|| self.op_text(format!("indirect mesh max {max} emulated, {passes} passes"), false));
         let l = &list.list;
         let vertices = 3 * emu.max_primitives;
-        let constants = [max, stride, u32::from(count.is_some()), capacity, vertices, passes, draw_at, vertices + 128];
+        let constants = [max, stride, u32::from(count.is_some()), capacity, passes, table_at, vertices + 128, vertices];
         // SAFETY: an open list; the converter's own root signature and pipeline; the title's
         // records and count read through implicit promotion from the common state, as the clamp
-        // reads them; the commands buffer lives as long as the host.
+        // reads them; the commands and output buffers live as long as the host, in the
+        // unordered access state.
         unsafe {
             // A wait for every earlier shader write first, as a clamp pass begins
             // (`crate::indirect::full_wait`): the title's culling passes write these records (and
             // what the mesh program reads by them) right before, and the converter read them
-            // while those passes still ran.
+            // while those passes still ran. It also orders the table's writes after the last
+            // draw's reads of the output buffer.
             l.ResourceBarrier(&[crate::indirect::full_wait()]);
             l.SetComputeRootSignature(root);
             l.SetPipelineState(pso);
@@ -5483,16 +5488,18 @@ impl State {
             l.SetComputeRootShaderResourceView(2, count.unwrap_or(args));
             l.SetComputeRootUnorderedAccessView(3, *cmds_gpu);
             l.SetComputeRootUnorderedAccessView(4, budget);
+            l.SetComputeRootUnorderedAccessView(5, *gpu);
             l.Dispatch(1, 1, 1);
-            l.ResourceBarrier(&[crate::host::transition(cmds, UAV, ARGS)]);
+            // The commands made readable as arguments, and the table's writes seen by the
+            // compute form.
+            l.ResourceBarrier(&[crate::host::transition(cmds, UAV, ARGS), crate::host::uav_barrier(out)]);
         }
         // (the converter set a root signature and a pipeline of its own)
         self.clamped();
         let mut ran = true;
         for pass in 0..passes {
-            let counted = u64::from(pass) * 4;
-            let compute_at = u64::from(mesh_emu::HEADER) + u64::from(pass * max) * u64::from(mesh_emu::COMPUTE);
-            let draw_at = u64::from(draw_at) + u64::from(pass * max) * u64::from(mesh_emu::DRAW);
+            let at = u64::from(pass * mesh_emu::COMMAND);
+            let table = mesh_emu::table_of(table_at, capacity, pass);
             ran = self.emulated_pass(
                 list,
                 emu,
@@ -5500,10 +5507,16 @@ impl State {
                 // SAFETY (both): an open list with the form bound; the commands buffer is readable
                 // as arguments and lives as long as the host, as does the output buffer.
                 |l| unsafe {
-                    l.SetComputeRootUnorderedAccessView(emu.cs_uav(), gpu);
-                    l.ExecuteIndirect(cs_signature, max, cmds, compute_at, cmds, counted);
+                    let ctrl = [0, 0, capacity, table];
+                    l.SetComputeRoot32BitConstants(emu.cs_ctrl, 4, ctrl.as_ptr().cast(), 0);
+                    l.SetComputeRootUnorderedAccessView(emu.cs_uav(), *gpu);
+                    l.ExecuteIndirect(dispatch_signature, 1, cmds, at, None, 0);
                 },
-                |l| unsafe { l.ExecuteIndirect(draw_signature, max, cmds, draw_at, cmds, counted) },
+                |l| unsafe {
+                    let ctrl = [0, 0, capacity, 0];
+                    l.SetGraphicsRoot32BitConstants(emu.vs_ctrl(), 4, ctrl.as_ptr().cast(), 0);
+                    l.ExecuteIndirect(draw_signature, 1, cmds, u64::from(mesh_emu::DRAWS) + at, None, 0);
+                },
             );
             if !ran {
                 break;

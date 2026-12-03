@@ -6381,11 +6381,13 @@ impl Host {
     }
 
     /// polaris-port: the commands buffer of indirect executions of emulated mesh programs
-    /// (`crate::indirect::mesh_emu`): 4 MiB, made on first use and kept in the unordered access
-    /// state between uses.
+    /// (`crate::indirect::mesh_emu`), made on first use and kept in the unordered access state
+    /// between uses.
     pub(crate) fn mesh_emu_commands(&self) -> Option<&(ID3D12Resource, u64, u64)> {
         static BUFFER: OnceLock<Option<(ID3D12Resource, u64, u64)>> = OnceLock::new();
-        BUFFER.get_or_init(|| self.emu_buffer(4 << 20, "emulated mesh commands")).as_ref()
+        BUFFER
+            .get_or_init(|| self.emu_buffer(crate::indirect::mesh_emu::COMMANDS_BYTES, "emulated mesh commands"))
+            .as_ref()
     }
 
     /// A device-local buffer of `size` bytes in the unordered access state, with its GPU address
@@ -14973,6 +14975,20 @@ pub(crate) fn transition(
                 Subresource: D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES,
                 StateBefore: before,
                 StateAfter: after,
+            }),
+        },
+    }
+}
+
+/// A wait for the shader writes to `resource` before the shader reads and writes after it.
+pub(crate) fn uav_barrier(resource: &ID3D12Resource) -> D3D12_RESOURCE_BARRIER {
+    D3D12_RESOURCE_BARRIER {
+        Type: D3D12_RESOURCE_BARRIER_TYPE_UAV,
+        Flags: D3D12_RESOURCE_BARRIER_FLAG_NONE,
+        Anonymous: D3D12_RESOURCE_BARRIER_0 {
+            UAV: std::mem::ManuallyDrop::new(D3D12_RESOURCE_UAV_BARRIER {
+                // SAFETY: a borrowed pointer; the barrier never releases it.
+                pResource: unsafe { std::mem::transmute_copy(resource) },
             }),
         },
     }

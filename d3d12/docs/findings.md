@@ -1838,3 +1838,34 @@ loading screen to a black picture. The driver refused 204 different emulated mes
   data (`=1`, slower) of 10 minutes, nor in one with the emulation off. The three culling programs translated for
   wave64 hold no loop, and the barriers of `BatchCullPreSkinnedMeshlets` sit behind group-uniform conditions. Not
   found yet.
+
+## polaris-port: where an RX 580's frame went, and the emulated mesh executions (2026-12-03)
+
+RX 580 8 GB (Adrenalin, Windows 11), i5-9400F, 16 GB; `scripts/rx580` launchers (`-Wave32Shared`, the
+`settings.xml` lowered as the rx580 README says), standing in the world after loading a save.
+
+- **The card was the wall, not the layer.** A run with `-Measure` (`LEONIDA_TIMELINE` at three times,
+  `LEONIDA_CARD_SPANS=1`): the card's own stamps said 360 to 500 ms of work a frame with 6 to 50 ms idle between
+  submissions; the chain of the timeline at 450 s was the card running submissions (375 ms a frame) and submissions
+  waiting for it to start (105 ms), the layer's own threads 5 ms. In the two earlier timelines the chains ran through
+  the title's threads (about 200 ms), not ours.
+- **Most of the card's time was emulated mesh executions.** A timing run (`-CardTiming`: `LEONIDA_GPU_TIMING=1` with
+  `LEONIDA_D3D12_DRED=1`): 325 to 436 ms a frame, of it indirect executions 210 to 308 ms in 2,850 to 3,700 a frame,
+  dispatches 58 to 62 ms, direct mesh draws 20 to 33, plain draws 23 to 29. The indirect mesh dispatches asked for
+  5,000 to 12,000 groups a frame in all (the largest record 174 groups): little work, many executions. The heaviest
+  single kinds: 24 ms in 228 executions of one pipeline; one draw kind 22 ms in 23 (up to 7 ms one); one compute
+  dispatch 19 ms. (That run ended in a panic in `shadow.rs` at the read back of a copy, a slice of length 0, on a
+  path only the timing run takes, as it turns `LEONIDA_LATE_WAIT` off; not looked into.)
+- **Passes.** Each indirect execution ran four passes (`LEONIDA_MESH_EMU_PASSES`, 4), each with two binds and its
+  barriers even when empty. With one (`-MeshPasses 1`, now the launchers' default) the frame went from a median of
+  382 to 413 ms to 226 to 241 ms in the same place (about 2.5 to 4 frames a second), and no record asked for more
+  groups than a pass holds.
+- **The form of the commands.** `indirect::tests::card_emulated_mesh_costs` times the executions' sequence on the
+  card. An execution of one record of 4 groups cost 42 us, 35 of them in the two `ExecuteIndirect` calls whose
+  signatures set root constants, against 3.6 us for the same commands with signatures of a dispatch or a draw alone
+  and 3.0 as plain calls: the driver builds commands that set root constants on the card first. The one thread that
+  laid the records out cost 102 us with a count of 64 (each record a loop of compares and swaps on the budget). Now a
+  pass is one dispatch and one draw without constants, the compute form finds its group in a table the converter
+  writes, and the converter is 64 threads with one add to the budget for 64 records: 15.8 us for one record (42
+  before), 16.8 with a count of 4 (54), 26.6 with a count of 64 (185). Of the 15.8, the converter with its barriers
+  is 6.5 and the dispatch and draw 8.8. Not measured yet: the frame in the game with it.

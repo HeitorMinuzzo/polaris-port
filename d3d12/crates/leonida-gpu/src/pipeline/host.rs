@@ -794,9 +794,6 @@ pub(crate) struct Emulated {
     pub(crate) vs_srv: u32,
     pub(crate) max_primitives: u32,
     pub(crate) group_bytes: u32,
-    /// The command signatures of its indirect executions (`crate::indirect::mesh_emu`): the
-    /// compute form's, the vertex shader's (`None` if the host refused them: those are dropped).
-    pub(crate) signatures: Option<(ID3D12CommandSignature, ID3D12CommandSignature)>,
 }
 
 impl Emulated {
@@ -1369,9 +1366,6 @@ impl HostPipeline {
         let pso = made.map_err(|e| refused("graphics pipeline", e)).ok()?;
         tracing::info!(?shaders, max_primitives = emu.max_primitives, group_bytes = emu.group_bytes, "host mesh pipeline, emulated");
         crate::host::name(&pso, || format!("{shaders:?} emulated"));
-        let signatures = crate::indirect::mesh_emu::signatures(&host.device, (&cs_root, cs_ctrl), (&root, vs_srv + 1))
-            .map_err(|e| refused("pair of command signatures", e))
-            .ok();
         let name = format!("{shaders:?}");
         Some(HostPipeline {
             compute: false,
@@ -1403,7 +1397,6 @@ impl HostPipeline {
                 vs_srv,
                 max_primitives: emu.max_primitives,
                 group_bytes: emu.group_bytes,
-                signatures,
             })),
             name,
         })

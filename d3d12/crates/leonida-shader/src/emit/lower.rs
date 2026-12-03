@@ -7590,12 +7590,26 @@ impl<'a> Lower<'a> {
         let e = self.s.entry;
         let z = self.s.m.i32(0);
         let ctrl = self.s.op(e, "cbufferLoadLegacy.i32", Attr::ReadOnly, self.s.t.cbuf_ret, 59, &[cb, z]);
-        let [first_group, first_slot, capacity] = [0, 1, 2].map(|k| self.s.m.extract(e, ctrl, k));
+        let [first_group, first_slot, capacity, table] = [0, 1, 2, 3].map(|k| self.s.m.extract(e, ctrl, k));
         let Val::I32(gid) = self.compute_id("groupId.i32", 94, 0) else {
             unreachable!()
         };
-        let title_group = self.s.m.bin(e, Bin::Add, gid, first_group);
         let slot = self.s.m.bin(e, Bin::Add, gid, first_slot);
+        // An indirect execution's groups (`mesh_emu` in the D3D12 runtime): the title's group is
+        // the slot's entry of the table the converter wrote, which begins at byte `table` of
+        // the output buffer; 0 there (a direct dispatch) counts from the first group. The load
+        // is made either way, at byte 0 without a table.
+        let has_table = self.s.m.cmp(e, pred::NE, table, z);
+        let k2 = self.s.m.i32(2);
+        let entry = self.s.m.bin(e, Bin::Shl, slot, k2);
+        let entry = self.s.m.bin(e, Bin::Add, entry, table);
+        let entry = self.s.m.select(e, has_table, entry, z);
+        let (iu, mask, align) = (self.s.m.undef(self.s.t.i32), self.s.m.i8(1), self.s.m.i32(4));
+        let loaded = self.s.op(e, "rawBufferLoad.f32", Attr::ReadOnly, self.s.t.res_ret, 139, &[out, entry, iu, mask, align]);
+        let loaded = self.s.m.extract(e, loaded, 0);
+        let loaded = self.s.m.cast(e, Cast::Bitcast, loaded, self.s.t.i32);
+        let counted = self.s.m.bin(e, Bin::Add, gid, first_group);
+        let title_group = self.s.m.select(e, has_table, loaded, counted);
         let in_bounds = self.s.m.cmp(e, pred::IULT, slot, capacity);
         let bytes = self.s.m.i32(group_bytes);
         let base = self.s.m.bin(e, Bin::Mul, slot, bytes);

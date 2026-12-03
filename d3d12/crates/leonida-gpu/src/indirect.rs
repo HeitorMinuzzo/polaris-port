@@ -2402,37 +2402,223 @@ void main(uint3 g : SV_GroupID, uint i : SV_GroupIndex) {
         assert_eq!(validate_layout((1, 20, u32::MAX), 0, None), None);
     }
 
-    /// polaris-port: the converter of indirect emulated mesh executions (`mesh_emu`) on WARP.
-    /// Records of 5, 70,000 (a slot never filled: none), 0 and 7 groups, the count saying 4
-    /// (a fifth record of 3 is past it), and 4 groups to a pass: the 12 groups run as
-    /// [0, 4) of the first record; [4, 5) of it and [0, 3) of the fourth; [3, 7) of the fourth;
-    /// nothing. Each command carries the record's first group in the pass, its first slot and
-    /// the capacity, and its groups (dispatched, and drawn as instances of 96 vertices).
+    /// polaris-port: what an indirect execution of an emulated mesh pipeline costs the card, by
+    /// its parts (ignored: a measurement; `LEONIDA_BENCH_WARP=1` on the software adapter). Each
+    /// round is the sequence `draw.rs`'s `indirect_emulated` records, many times over, with a
+    /// compute form of 128 threads a group and a vertex shader of 3 x 128 vertices an instance
+    /// that draw nothing; the parts are left out one by one. `LEONIDA_BENCH_CONVERTER=<file>`
+    /// times another source of the converter. On the RX 580 (2026-12-03) the form before this
+    /// one (a command with control constants a record, one thread laying them out) cost 42 us
+    /// an execution of one record of 4 groups, 54 with a count of 4 and 185 with a count of 64.
     #[test]
-    fn warp_emulated_mesh_records_become_passes_of_commands() {
-        let Some(mut warp) = WarpHarness::new() else {
+    #[ignore]
+    fn card_emulated_mesh_costs() {
+        let Some(mut gpu) = WarpHarness::on(std::env::var_os("LEONIDA_BENCH_WARP").is_some()) else {
             return;
         };
-        let converter = make_from(&warp.device, mesh_emu::SOURCE).expect("the converter must compile on WARP");
+        let other = std::env::var("LEONIDA_BENCH_CONVERTER").ok().map(|f| std::fs::read_to_string(f).unwrap());
+        let source: &'static str = other.map_or(mesh_emu::SOURCE, |s| Box::leak(s.into_boxed_str()));
+        let converter = make_from(&gpu.device, source).expect("the converter must compile");
+        const FORM: &str = r#"
+#define RS "RootConstants(num32BitConstants=4, b0), UAV(u0)"
+cbuffer C : register(b0) { uint first; uint slot; uint capacity; uint table; };
+RWByteAddressBuffer o : register(u0);
+[RootSignature(RS)]
+[numthreads(128, 1, 1)]
+void main(uint3 g : SV_GroupID, uint t : SV_GroupIndex) {
+    uint group = table != 0 ? o.Load(table + (slot + g.x) * 4) : first + g.x;
+    o.Store((((slot + g.x) % capacity) * 128 + t) * 4, group + t);
+}
+"#;
+        const VS: &str = r#"
+#define RS "RootConstants(num32BitConstants=4, b0), SRV(t0)"
+cbuffer C : register(b0) { uint first; uint slot; uint capacity; uint unused; };
+ByteAddressBuffer o : register(t0);
+[RootSignature(RS)]
+float4 main(uint v : SV_VertexID, uint i : SV_InstanceID) : SV_Position {
+    uint x = o.Load((((slot + i) % capacity) * 128 + v % 128) * 4);
+    return float4(0, 0, 0, x == 0xFFFFFFFF ? 1 : 0);
+}
+"#;
+        let form = compile_cs(&gpu.device, FORM).expect("the compute form must compile");
+        let vs = {
+            let mut code: Option<ID3DBlob> = None;
+            // SAFETY: the source and names outlive the call.
+            unsafe {
+                D3DCompile(VS.as_ptr().cast(), VS.len(), s!("vs"), None, None, s!("main"), s!("vs_5_1"), 0, 0, &mut code, None)
+                    .expect("the vertex shader must compile");
+            }
+            let code = code.unwrap();
+            // SAFETY: the blob holds that many bytes.
+            unsafe { std::slice::from_raw_parts(code.GetBufferPointer().cast::<u8>(), code.GetBufferSize()).to_vec() }
+        };
+        // SAFETY: plain object creation from the compiled bytes.
+        let (vs_root, draw_pso): (ID3D12RootSignature, ID3D12PipelineState) = unsafe {
+            let root: ID3D12RootSignature = gpu.device.CreateRootSignature(0, &vs).unwrap();
+            let mut desc = D3D12_GRAPHICS_PIPELINE_STATE_DESC {
+                pRootSignature: std::mem::transmute_copy(&root),
+                VS: D3D12_SHADER_BYTECODE { pShaderBytecode: vs.as_ptr().cast(), BytecodeLength: vs.len() },
+                SampleMask: u32::MAX,
+                PrimitiveTopologyType: D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE,
+                SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+                ..Default::default()
+            };
+            desc.RasterizerState.FillMode = D3D12_FILL_MODE_SOLID;
+            desc.RasterizerState.CullMode = D3D12_CULL_MODE_NONE;
+            desc.RasterizerState.DepthClipEnable = true.into();
+            (root.clone(), gpu.device.CreateGraphicsPipelineState(&desc).unwrap())
+        };
+        let (dispatch_signature, draw_signature) = mesh_emu::signatures_for(&gpu.device).expect("the signatures must be made");
+        const GROUP_BYTES: u32 = 128 * 4;
+        const OUT_BYTES: u64 = 1 << 20;
+        let (capacity, table_at) = mesh_emu::layout(OUT_BYTES, GROUP_BYTES).unwrap();
+        let out = gpu.default_uav(OUT_BYTES);
+        let cmds = gpu.default_uav(mesh_emu::COMMANDS_BYTES);
+        let (_args, args_ptr, args_gpu) = gpu.shared_buffer(1 << 16);
+        let (_count, count_ptr, count_gpu) = gpu.shared_buffer(4);
+        let (_budget, budget_ptr, budget_gpu) = gpu.shared_buffer(256);
+        const UAV: D3D12_RESOURCE_STATES = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+        const ARGS: D3D12_RESOURCE_STATES = D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT;
+        const READ: D3D12_RESOURCE_STATES = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
+        // SAFETY: plain transitions of our own buffers before any round.
+        unsafe {
+            let l = &gpu.list;
+            l.ResourceBarrier(&[crate::host::transition(&out, D3D12_RESOURCE_STATE_COMMON, UAV)]);
+            l.ResourceBarrier(&[crate::host::transition(&cmds, D3D12_RESOURCE_STATE_COMMON, UAV)]);
+        }
+        gpu.submit_and_wait();
         const STRIDE: u32 = 12;
-        const MAX: u32 = 5;
-        const CAPACITY: u32 = 4;
-        const PASSES: u32 = 4;
-        let (args, args_ptr, args_gpu) = warp.shared_buffer(u64::from(STRIDE * MAX));
+        const ROUNDS: u32 = 2000;
+        // (what, the records the title asks for at most, the count it gives, groups a record)
+        let shapes: [(&str, u32, Option<u32>, u32); 3] =
+            [("1 record", 1, None, 4), ("64 slots, count 4", 64, Some(4), 2), ("256 slots, count 64", 256, Some(64), 1)];
+        // (what, full wait, converter, compute, draw)
+        let parts: [(&str, bool, bool, bool, bool); 5] = [
+            ("all of it", true, true, true, true),
+            ("no full wait", false, true, true, true),
+            ("converter alone (with its waits)", true, true, false, false),
+            ("compute and draw alone (commands kept)", false, false, true, true),
+            ("draw alone", false, false, false, true),
+        ];
+        for (shape, max, count, groups) in shapes {
+            // SAFETY: inside the mappings, which the card is not using.
+            unsafe {
+                for i in 0..max as usize {
+                    let r = [groups, 1, 1];
+                    std::ptr::copy_nonoverlapping(r.as_ptr(), args_ptr.cast::<u32>().add(i * 3), 3);
+                }
+                count_ptr.cast::<u32>().write(count.unwrap_or(max));
+            }
+            let passes = mesh_emu::passes(max, capacity);
+            let constants = [max, STRIDE, u32::from(count.is_some()), capacity, passes, table_at, 384 + 128, 384];
+            for (what, wait, convert, compute, draw) in parts {
+                let mut best = f64::MAX;
+                for _ in 0..4 {
+                    // SAFETY: the budget buffer is not in use between submissions.
+                    unsafe { std::ptr::write_bytes(budget_ptr, 0, 256) };
+                    let l = gpu.list.clone();
+                    // SAFETY: our open list, live buffers in the states the transitions say, each
+                    // pipeline with its own root signature.
+                    unsafe {
+                        let viewport = D3D12_VIEWPORT { Width: 64.0, Height: 64.0, MaxDepth: 1.0, ..Default::default() };
+                        let scissor = windows::Win32::Foundation::RECT { left: 0, top: 0, right: 64, bottom: 64 };
+                        l.RSSetViewports(&[viewport]);
+                        l.RSSetScissorRects(&[scissor]);
+                        l.IASetPrimitiveTopology(windows::Win32::Graphics::Direct3D::D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+                        // Whether the commands are readable as arguments now.
+                        let mut as_args = false;
+                        for round in 0..ROUNDS {
+                            // Commands kept from the first round when the converter is left out.
+                            let convert = convert || round == 0;
+                            if wait {
+                                l.ResourceBarrier(&[full_wait()]);
+                            }
+                            if convert {
+                                if as_args {
+                                    l.ResourceBarrier(&[crate::host::transition(&cmds, ARGS, UAV)]);
+                                }
+                                l.SetComputeRootSignature(&converter.root);
+                                l.SetPipelineState(&converter.pso);
+                                l.SetComputeRoot32BitConstants(0, 8, constants.as_ptr().cast(), 0);
+                                l.SetComputeRootShaderResourceView(1, args_gpu);
+                                l.SetComputeRootShaderResourceView(2, count_gpu);
+                                l.SetComputeRootUnorderedAccessView(3, cmds.GetGPUVirtualAddress());
+                                l.SetComputeRootUnorderedAccessView(4, budget_gpu);
+                                l.SetComputeRootUnorderedAccessView(5, out.GetGPUVirtualAddress());
+                                l.Dispatch(1, 1, 1);
+                                l.ResourceBarrier(&[
+                                    crate::host::transition(&cmds, UAV, ARGS),
+                                    crate::host::uav_barrier(&out),
+                                ]);
+                                as_args = true;
+                            }
+                            for pass in 0..passes {
+                                let at = u64::from(pass * mesh_emu::COMMAND);
+                                if compute {
+                                    l.SetComputeRootSignature(&form.root);
+                                    l.SetPipelineState(&form.pso);
+                                    let ctrl = [0, 0, capacity, mesh_emu::table_of(table_at, capacity, pass)];
+                                    l.SetComputeRoot32BitConstants(0, 4, ctrl.as_ptr().cast(), 0);
+                                    l.SetComputeRootUnorderedAccessView(1, out.GetGPUVirtualAddress());
+                                    l.ExecuteIndirect(&dispatch_signature, 1, &cmds, at, None, 0);
+                                }
+                                if draw {
+                                    l.ResourceBarrier(&[crate::host::transition(&out, UAV, READ)]);
+                                    l.SetGraphicsRootSignature(&vs_root);
+                                    l.SetPipelineState(&draw_pso);
+                                    let ctrl = [0, 0, capacity, 0];
+                                    l.SetGraphicsRoot32BitConstants(0, 4, ctrl.as_ptr().cast(), 0);
+                                    l.SetGraphicsRootShaderResourceView(1, out.GetGPUVirtualAddress());
+                                    l.ExecuteIndirect(&draw_signature, 1, &cmds, u64::from(mesh_emu::DRAWS) + at, None, 0);
+                                    l.ResourceBarrier(&[crate::host::transition(&out, READ, UAV)]);
+                                }
+                            }
+                        }
+                        if as_args {
+                            l.ResourceBarrier(&[crate::host::transition(&cmds, ARGS, UAV)]);
+                        }
+                    }
+                    let t = std::time::Instant::now();
+                    gpu.submit_and_wait();
+                    best = best.min(t.elapsed().as_secs_f64() * 1e3);
+                }
+                println!("{shape}: {what}: {:.1} us a execution", best * 1e3 / f64::from(ROUNDS));
+            }
+        }
+    }
+
+    /// Runs the converter of indirect emulated mesh executions (`mesh_emu`) on WARP over
+    /// `records` (`[x, y, z]`, 12 bytes apart), its count `count` if given, `capacity` groups to
+    /// a pass and `passes` passes, the list's work so far `spent`: the budget's four words, the
+    /// passes' dispatches and draws, and the table's first `entries` entries.
+    fn warp_convert(
+        records: &[[u32; 3]],
+        count: Option<u32>,
+        (capacity, passes): (u32, u32),
+        spent: u32,
+        entries: usize,
+    ) -> Option<([u32; 4], Vec<[u32; 3]>, Vec<[u32; 4]>, Vec<u32>)> {
+        let mut warp = WarpHarness::new()?;
+        let converter = make_from(&warp.device, mesh_emu::SOURCE).expect("the converter must compile on WARP");
+        const GROUP_COST: u32 = 96 + 128;
+        const TABLE_AT: u32 = 64;
+        let max = records.len() as u32;
+        let (_args, args_ptr, args_gpu) = warp.shared_buffer(u64::from(12 * max));
         let (_count, count_ptr, count_gpu) = warp.shared_buffer(4);
-        let (cmds, cmds_ptr, cmds_gpu) = warp.shared_buffer(4096);
-        let (budget, budget_ptr, budget_gpu) = warp.shared_buffer(256);
-        let records: [[u32; 3]; 5] = [[5, 1, 1], [70_000, 1, 1], [0, 0, 0], [7, 1, 1], [3, 1, 1]];
-        let draw_at = mesh_emu::HEADER + PASSES * MAX * mesh_emu::COMPUTE;
+        let (_cmds, cmds_ptr, cmds_gpu) = warp.shared_buffer(mesh_emu::COMMANDS_BYTES);
+        let (_budget, budget_ptr, budget_gpu) = warp.shared_buffer(256);
+        let table_bytes = u64::from(TABLE_AT) + 4 * entries as u64 + 64;
+        let (_table, table_ptr, table_gpu) = warp.shared_buffer(table_bytes);
         // SAFETY: mapped buffers of these sizes, which the GPU does not use yet.
         unsafe {
-            std::ptr::copy_nonoverlapping(records.as_ptr().cast::<u8>(), args_ptr, (STRIDE * MAX) as usize);
-            count_ptr.cast::<u32>().write(4);
-            std::ptr::write_bytes(cmds_ptr, 0xEE, 4096);
+            std::ptr::copy_nonoverlapping(records.as_ptr().cast::<u8>(), args_ptr, 12 * records.len());
+            count_ptr.cast::<u32>().write(count.unwrap_or(0));
+            std::ptr::write_bytes(cmds_ptr, 0xEE, mesh_emu::COMMANDS_BYTES as usize);
             std::ptr::write_bytes(budget_ptr, 0, 256);
+            budget_ptr.cast::<u32>().write(spent);
+            std::ptr::write_bytes(table_ptr, 0xEE, table_bytes as usize);
         }
-        const GROUP_COST: u32 = 96 + 128;
-        let constants = [MAX, STRIDE, 1, CAPACITY, 96, PASSES, draw_at, GROUP_COST];
+        let constants = [max, 12, u32::from(count.is_some()), capacity, passes, TABLE_AT, GROUP_COST, 96];
         // SAFETY: an open list of our own; the buffers live through the wait.
         unsafe {
             let l = &warp.list;
@@ -2443,36 +2629,78 @@ void main(uint3 g : SV_GroupID, uint i : SV_GroupIndex) {
             l.SetComputeRootShaderResourceView(2, count_gpu);
             l.SetComputeRootUnorderedAccessView(3, cmds_gpu);
             l.SetComputeRootUnorderedAccessView(4, budget_gpu);
+            l.SetComputeRootUnorderedAccessView(5, table_gpu);
             l.Dispatch(1, 1, 1);
         }
         warp.submit_and_wait();
-        drop(args);
-        let spent: Vec<u32> = (0..4)
-            .map(|w| {
-                // SAFETY: inside the mapped budget buffer, which the GPU is done with.
-                unsafe { budget_ptr.add(w * 4).cast::<u32>().read() }
-            })
-            .collect();
-        // 12 groups charged against the list's budget; the largest record 7, 12 asked, none refused.
-        assert_eq!(spent, [12 * GROUP_COST, 7, 12, 0], "the list's budget and its diagnostics");
-        drop(budget);
-        let word = |at: u32| {
-            // SAFETY: inside the mapped commands buffer, which the GPU is done with.
-            unsafe { cmds_ptr.add(at as usize).cast::<u32>().read() }
-        };
-        let counts: Vec<u32> = (0..PASSES).map(|p| word(p * 4)).collect();
-        assert_eq!(counts, [1, 2, 1, 0], "commands a pass");
-        // (pass, command) -> (first group, slot, groups)
-        let expected = [((0, 0), (0, 0, 4)), ((1, 0), (4, 0, 1)), ((1, 1), (0, 1, 3)), ((2, 0), (3, 0, 4))];
-        for ((pass, k), (first, slot, groups)) in expected {
-            let c = mesh_emu::HEADER + (pass * MAX + k) * mesh_emu::COMPUTE;
-            let compute: Vec<u32> = (0..7).map(|w| word(c + w * 4)).collect();
-            assert_eq!(compute, [first, slot, CAPACITY, 0, groups, 1, 1], "pass {pass} command {k}: dispatch");
-            let d = draw_at + (pass * MAX + k) * mesh_emu::DRAW;
-            let draw: Vec<u32> = (0..8).map(|w| word(d + w * 4)).collect();
-            assert_eq!(draw, [0, slot, CAPACITY, 0, 96, groups, 0, 0], "pass {pass} command {k}: draw");
+        // SAFETY (all three): inside the mapped buffers, which the GPU is done with.
+        let word = |ptr: *mut u8, at: usize| unsafe { ptr.add(at).cast::<u32>().read() };
+        let mut budget = [0; 4];
+        for (w, b) in budget.iter_mut().enumerate() {
+            *b = word(budget_ptr, w * 4);
         }
-        drop(cmds);
+        let at = |p: u32| p as usize * mesh_emu::COMMAND as usize;
+        let draws = mesh_emu::DRAWS as usize;
+        let dispatches = (0..passes).map(|p| std::array::from_fn(|w| word(cmds_ptr, at(p) + w * 4))).collect();
+        let drawn = (0..passes).map(|p| std::array::from_fn(|w| word(cmds_ptr, draws + at(p) + w * 4))).collect();
+        let table = (0..entries).map(|e| word(table_ptr, TABLE_AT as usize + e * 4)).collect();
+        Some((budget, dispatches, drawn, table))
+    }
+
+    /// polaris-port: the converter of indirect emulated mesh executions (`mesh_emu`) on WARP.
+    /// Records of 5, 70,000 (a slot never filled: none), 0 and 7 groups, the count saying 4
+    /// (a fifth record of 3 is past it), and 4 groups to a pass: the 12 groups are laid out as
+    /// groups 0 to 4 of the first record and 0 to 6 of the fourth, three passes of 4 and an empty
+    /// one, each a dispatch of its groups and a draw of as many instances of 96 vertices.
+    #[test]
+    fn warp_emulated_mesh_records_become_passes_of_commands() {
+        let records = [[5, 1, 1], [70_000, 1, 1], [0, 0, 0], [7, 1, 1], [3, 1, 1]];
+        let Some((budget, dispatches, draws, table)) = warp_convert(&records, Some(4), (4, 4), 0, 13) else {
+            return;
+        };
+        // 12 groups charged against the list's budget; the largest record 7, 12 asked, none refused.
+        assert_eq!(budget, [12 * (96 + 128), 7, 12, 0], "the list's budget and its diagnostics");
+        assert_eq!(dispatches, [[4, 1, 1], [4, 1, 1], [4, 1, 1], [0, 1, 1]], "the passes' dispatches");
+        assert_eq!(draws, [[96, 4, 0, 0], [96, 4, 0, 0], [96, 4, 0, 0], [96, 0, 0, 0]], "the passes' draws");
+        // (the thirteenth entry is past the run: left as it was)
+        assert_eq!(table, [0, 1, 2, 3, 4, 0, 1, 2, 3, 4, 5, 6, 0xEEEE_EEEE], "each place's group in its record");
+    }
+
+    /// polaris-port: the converter over more records than its threads (`mesh_emu`), on WARP:
+    /// 150 records of `i % 3` groups, no count, one pass that holds them all, and one that cuts
+    /// them at 100 groups (the records past it are charged, and laid out no further).
+    #[test]
+    fn warp_emulated_mesh_records_past_the_threads_are_laid_in_order() {
+        let records: Vec<[u32; 3]> = (0..150).map(|i| [i % 3, 1, 1]).collect();
+        let expected: Vec<u32> = records.iter().flat_map(|r| 0..r[0]).collect();
+        let all = expected.len() as u32;
+        let Some((budget, dispatches, draws, table)) = warp_convert(&records, None, (1000, 1), 0, expected.len()) else {
+            return;
+        };
+        assert_eq!(budget, [all * (96 + 128), 2, all, 0]);
+        assert_eq!((dispatches, draws), (vec![[all, 1, 1]], vec![[96, all, 0, 0]]));
+        assert_eq!(table, expected);
+        let (budget, dispatches, _, table) = warp_convert(&records, None, (100, 1), 0, 101).unwrap();
+        assert_eq!(budget[0], all * (96 + 128), "every record charged");
+        assert_eq!(dispatches, [[100, 1, 1]]);
+        assert_eq!(table[..100], expected[..100]);
+        assert_eq!(table[100], 0xEEEE_EEEE, "nothing past the pass");
+    }
+
+    /// polaris-port: the converter (`mesh_emu`) near the end of the list's budget, on WARP:
+    /// room for 5 groups' cost left, records of 3, 2 and 4 groups. The first two fit (5 groups,
+    /// charged), the third runs empty and what it charged is given back.
+    #[test]
+    fn warp_emulated_mesh_records_past_the_budget_run_empty() {
+        const COST: u32 = 96 + 128;
+        let spent = (1 << 27) - 5 * COST;
+        let Some((budget, dispatches, _, table)) = warp_convert(&[[3, 1, 1], [2, 1, 1], [4, 1, 1]], None, (64, 1), spent, 6)
+        else {
+            return;
+        };
+        assert_eq!(budget, [spent + 5 * COST, 4, 9, 1], "5 groups charged, 9 asked, one record refused");
+        assert_eq!(dispatches, [[5, 1, 1]]);
+        assert_eq!(table, [0, 1, 2, 0, 1, 0xEEEE_EEEE]);
     }
 
     /// WARP D3D12 execution test proving:

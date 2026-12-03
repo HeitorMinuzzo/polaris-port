@@ -145,7 +145,7 @@ pub fn joaat(name: &str) -> u32 {
 
 /// A model's key in the title: the low 64 bits of MurmurHash3_x64_128 (seed 0) of its ASCII-lower-cased name. The
 /// title's vehicle cheats hand their models' keys so (one of them is a model name's key of this hash, checked against
-/// the 1.0.2.1 executable); the form is kylepelham/El1xr's finding (`modmenu/names.rs`, GPL-3.0). The hash is
+/// the 1.0.2.1 executable); the form is another fork's finding (`modmenu/names.rs`). The hash is
 /// Austin Appleby's public-domain algorithm, written here from its definition ([`murmur3_x64_128_low`]).
 pub fn model_key(name: &str) -> u64 {
     murmur3_x64_128_low(&name.to_ascii_lowercase().into_bytes())
@@ -212,7 +212,7 @@ const NATIVE_SLOTS: usize = 32;
 
 /// A native's call context as its handler reads it ([`natives`]): the argument slots, where the results go, and the
 /// argument count (a negative one sends the handler down its error block); room after it for fields some handlers
-/// may use. After kylepelham/El1xr's `modmenu/natives.rs` (GPL-3.0).
+/// may use.
 #[repr(C)]
 struct CallContext {
     args: *mut u64,

@@ -9,8 +9,7 @@
 //     fit, so thousands of garbage records cannot run for seconds;
 //   - a dispatch is bounded by the device's own maxComputeWorkGroupCount, not by Vulkan's minimum of 65 535: a real
 //     indirect dispatch of 70 000 x 1 x 1 groups (and of 65 535 in x or y, the old limit) through the clamped scratch
-//     runs every group exactly once (cs_group_marker.comp marks each one). The idea is from codec-d/cool_fox
-//     docs/findings.md ("blocky patches: indirect dispatches cut at 65,535 groups"); no code of theirs is used.
+//     runs every group exactly once (cs_group_marker.comp marks each one). Indirect dispatches cut at 65,535 groups"); no code of theirs is used.
 //
 // A record that asks for billions of groups or vertices would run until the host resets the driver, so this test is
 // about the values the pass writes, never about running such a dispatch here: every case ends in a copy of the

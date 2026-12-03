@@ -555,8 +555,7 @@ HRESULT read_file_range(HANDLE handle, uint64_t offset, void* destination, uint3
 // writes the data into a page that now belongs to something else, with no error at all. So a self-submit stops at
 // the first read into physical pages: that read and every entry behind it (the queue completes in order) wait for
 // the title's Submit. A full queue still submits everything, since the title cannot call Submit while it waits in an
-// enqueue, and Close does as before. The idea is from VIctory (Marvisak/VIctory eddde73, carried in
-// fxceless/victory-fork 79cfdd9); the code here is written anew for this queue.
+// enqueue, and Close does as before.
 //
 // LEONIDA_DSTORAGE_HOLD_PAGES=0 restores the old self-submit of everything. A hold has a time limit, so that a
 // title path that never calls Submit and counted on the self-submit cannot stall for good: held entries that have

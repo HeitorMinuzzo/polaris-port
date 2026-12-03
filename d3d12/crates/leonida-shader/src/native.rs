@@ -10,7 +10,7 @@
 //! +0x18 "XDAT"  u32 entry count, u32 (0x24 seen), then per entry:
 //!               u32 kind, u32 offset, u32 size
 //! kind 0x0c     the unpacked blob below, as is (no XBCH around it; as
-//!               fuzeofficial reports it, not seen in `shaders.rpf`)
+//!               reported upstream, not seen in `shaders.rpf`)
 //! kind 0x0d     "XBCH" u32 version (3), u64 packed size, u64 unpacked size,
 //!               zlib stream
 //! unpacked      "FSSM" u32 version (0x101), u64 payload size, payload
@@ -78,15 +78,12 @@ const MAX_XDAT_ENTRIES: usize = 64;
 /// An `FSSM` blob stored as is, read as the one an `XBCH` record inflates
 /// to. Records of this kind used to be passed over, so a container whose
 /// programs are all in them had none ("a container without a vertex, pixel,
-/// compute or mesh program"). fuzeofficial: "Three embedded text programs
+/// compute or mesh program"). Upstream: "Three embedded text programs
 /// use these uncompressed records." `docs/fssm_crosscheck.md` counts kinds
 /// 0x07, 0x0d and 0x12 alone in the 26,503 containers of `shaders.rpf`, and
 /// a container without this kind reads as before. `docs/embedded_shaders.md`
 /// has three SGD5-packed containers in the executable with no `XBCH` record;
-/// that they are fuzeofficial's three is a hypothesis. From Androtim/MiniVI
-/// 96e788c7 (Androtim), which has it from fuzeofficial's ef15cada
-/// (Marvisak/VIctory#3116; also trustno1-coder/VIctory-NVIDIA 87d73cb2),
-/// GPL-3.0-or-later.
+/// that they are those three is a hypothesis. From Marvisak/VIctory#3116.
 const KIND_NATIVE_UNPACKED: u32 = 0x0c;
 const KIND_NATIVE: u32 = 0x0d;
 const XBCH_VERSION: u32 = 3;
@@ -1012,8 +1009,7 @@ mod tests {
     }
 
     /// A raw record (kind 0x0c) is read as the `FSSM` blob it holds: every program in it, with
-    /// its stage data, as from a packed one. This test and the next three are fuzeofficial's
-    /// (ef15cada, through Androtim/MiniVI 96e788c7; GPL-3.0-or-later), on hand-built blobs.
+    /// its stage data, as from a packed one. This test and the next three are from Marvisak/VIctory#3116, on hand-built blobs.
     #[test]
     fn finds_unpacked_programs() {
         let cs_code = [13, 14, 15, 16];

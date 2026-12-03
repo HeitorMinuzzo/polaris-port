@@ -200,8 +200,7 @@ pub extern "system" fn XMemVirtualAlloc(
         leonida_gpu::title_memory_allocated(at as usize, size);
     }
     // Write-combined (the console's 0x400): memory the title's CPU writes and
-    // does not read (`LEONIDA_WC_NO_BACK`; trustno1-coder/VIctory-NVIDIA
-    // 50c15a1, GPL-3.0).
+    // does not read (`LEONIDA_WC_NO_BACK`).
     if !at.is_null() && asked & 0x400 != 0 {
         leonida_gpu::title_memory_write_combined(at as usize, size);
     }
@@ -398,8 +397,7 @@ pub extern "system" fn XMemFreeDefault(address: *mut c_void, attributes: u64) {
         if attributes & ALLOC_32BIT != 0 {
             // A whole reservation: what the GPU side noted of it (guards, clean and absent
             // blocks, views) goes first, as for the title's own `VirtualFree`, or it would be
-            // taken for true of the next memory at the address. (After ZigZagBoi1/ScarlettPort
-            // 745d6f3, as voidopcode/vilocity ed024d5 has it; GPL-3.0.)
+            // taken for true of the next memory at the address.
             leonida_gpu::title_memory_freed(address as usize, 0);
             VirtualFree(address, 0, MEM_RELEASE);
             return;
@@ -683,11 +681,11 @@ fn page_table_mut() -> RwLockWriteGuard<'static, Pages> {
 /// worker that gathers large pages, trimming) walks that list for each
 /// page, holding the section's lock, which every map and unmap of the
 /// title's needs to add or take away a view. Their numbers, not ours:
-/// vilocity, moving through the world, maps of 114 us and unmaps of 182 us
+/// another fork, moving through the world, maps of 114 us and unmaps of 182 us
 /// each, 848 ms of mapping calls a second, and in sections of 2 MiB 11 and
-/// 3 us, 117 ms (as El1xr's notes give them); CGBJ, a kernel trace, 380 ms
+/// 3 us, 117 ms; another fork, a kernel trace, 380 ms
 /// of every second, per call map 53 -> 3 us and unmap 99 -> 11 us in
-/// sections of 16 MiB (as OP-lite's notes give them). Here a page mapped
+/// sections of 16 MiB. Here a page mapped
 /// while the title streams costs 0.4 to 3 ms; whether this is why has not
 /// been measured, so the switch is off until a run says.
 ///
@@ -705,11 +703,9 @@ fn page_table_mut() -> RwLockWriteGuard<'static, Pages> {
 /// heap must be one stretch of one section ([`arrange`]), nor under Wine,
 /// where a section is a sparse file with no such list.
 ///
-/// Ported from Op-lite/OP-lite e5e7120 (`VICTORY_SECTION_PAGES`, there
-/// after CGBJ's main), as Trex/Dolores' op-lite branch carries it; the
-/// switch's name and unit are those of `VICTORY_SECTION_MB`
-/// (trustno1-coder/VIctory-NVIDIA PR #44, a port of vilocity 0f44a1706),
-/// read in kylepelham/El1xr.
+/// (`VICTORY_SECTION_PAGES`), as another fork carries it; the
+/// switch's name and unit are those of `VICTORY_SECTION_MB`,
+/// read.
 fn section_pages() -> usize {
     #[cfg(test)]
     if let Some(pages) = TEST_SECTION_PAGES.get() {
@@ -2050,8 +2046,7 @@ mod pool {
 /// are joined first (`MEM_COALESCE_PLACEHOLDERS`); where the host will not
 /// join them (several reservations), the run goes in a page at a time.
 ///
-/// Ported from Op-lite/OP-lite e5e7120 (there after CGBJ's main and fork
-/// codec_d 9af81bc2), as Trex/Dolores' op-lite branch carries it.
+/// As another fork carries it.
 fn map(physical: &mut Physical, base: usize, len: usize, slice: Slice) -> bool {
     let own = physical.holes.remove(&base) == Some(len) && lean();
     if show(base, len, &slice, own, len <= PAGE) {

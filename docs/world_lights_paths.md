@@ -117,17 +117,17 @@ node, and lists entrances (`CJunctionEntrance`, with `bIsStop`/`bIsYield` and th
 | lanes per direction (links) | 0: 30,400 · 1: 108,396 · 2: 5,742 · 3: 879 · 4: 94 · 5: 7 |
 | link length | median 12 m, max 1,483 m |
 
-## Cross-check with SixNG
+## Cross-check with the other map decoder
 
-[SixNG](https://github.com/holdmysocks/SixNG) decodes the same records independently, and its output for the
+The other map decoder decodes the same records independently, and its output for the
 same package was compared resource by resource.
 
 - **Lane graph:** identical on every count above (nodes, links, junctions, signalised junctions, phases,
   entrances, turns).
-- **Lights:** 280,105 here against SixNG's 274,820. All 5,285 extra lights are on this side, and SixNG has no
-  light this tool lacks. SixNG resolves a pointer as a `0x5xxxxxxx` system pointer (or, in two-page resources, a
+- **Lights:** 280,105 here against the other map decoder's 274,820. All 5,285 extra lights are on this side, and the other map decoder has no
+  light this tool lacks. The other map decoder resolves a pointer as a `0x5xxxxxxx` system pointer (or, in two-page resources, a
   `0x6xxxxxxx` graphics pointer) before trying the pool form, so pool references with an offset of
-  `0x500`..`0x6ff` that also land inside the resource are misread and their effects are dropped. Rereading every light with SixNG's order gives equal counts on 8,434 of 8,576
-  light resources. Of the 5,285, 208 lights are in 9 map resources for which SixNG writes no light set at all.
-- **Placed lights:** SixNG places 774,847, including archetype lights inside interiors (MLO instances), which
+  `0x500`..`0x6ff` that also land inside the resource are misread and their effects are dropped. Rereading every light with the other map decoder's order gives equal counts on 8,434 of 8,576
+  light resources. Of the 5,285, 208 lights are in 9 map resources for which the other map decoder writes no light set at all.
+- **Placed lights:** the other map decoder places 774,847, including archetype lights inside interiors (MLO instances), which
   this tool leaves in interior space.

@@ -3,7 +3,7 @@
     python -m pytest tests/test_d3d12_xs_surface.py -q
     python -I tests/test_d3d12_xs_surface.py
 
-The SCARAB cross-check runs only when SCARAB_REF points at a checkout; it is not needed for CI.
+The cross-check runs only when XS_SURFACE_REF points at a checkout; it is not needed for CI.
 """
 import os
 import sys
@@ -32,7 +32,7 @@ def test_iid_block_is_alphabetical():
 
 
 def test_unrecovered_console_iids_stay_outside_the_table():
-    # SCARAB's provenance says the runtime does not export these; they must not acquire a
+    # Provenance says the runtime does not export these; they must not acquire a
     # guessed ordinal or GUID value from ordering.
     assert len(S.UNRECOVERED_CONSOLE_IIDS) == 4
     assert S.check_unrecovered_console_iids() == []
@@ -119,11 +119,11 @@ def test_sdk_discovery_skips_a_newer_driver_kit_folder():
             assert S.find_sdk_include() == (None, None)
 
 
-def test_scarab_cross_check():
-    root = os.environ.get("SCARAB_REF")
+def test_ref_cross_check():
+    root = os.environ.get("XS_SURFACE_REF")
     if not root:
-        raise unittest.SkipTest("SCARAB_REF is not set")
-    errors, _notes = S.check_scarab(root)
+        raise unittest.SkipTest("XS_SURFACE_REF is not set")
+    errors, _notes = S.check_reference(root)
     assert errors == []
 
 
@@ -142,7 +142,7 @@ def test_check_guid_values_rejects_negative_components():
         S.STANDARD_GUIDS[first_name] = orig
 
 
-def test_scarab_parsers_handle_bom_and_crlf():
+def test_ref_parsers_handle_bom_and_crlf():
     import tempfile
 
     with tempfile.TemporaryDirectory() as tmp:
@@ -153,7 +153,7 @@ def test_scarab_parsers_handle_bom_and_crlf():
                     "utf-8"
                 )
             )
-        rows = S.parse_scarab_catalogue(cat)
+        rows = S.parse_ref_catalogue(cat)
         assert rows == [("method", "CreateCommandQueueX", "bridge"), ("enum", "D3D12_FOO", "bridge")], rows
 
         tbl = os.path.join(tmp, "iid_table.cpp")
@@ -163,26 +163,26 @@ def test_scarab_parsers_handle_bom_and_crlf():
                     "utf-8"
                 )
             )
-        parsed_tbl = S.parse_scarab_iid_table(tbl)
+        parsed_tbl = S.parse_ref_iid_table(tbl)
         assert parsed_tbl == {"IID_ID3D12Foo": (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11)}, parsed_tbl
 
         inc = os.path.join(tmp, "iid_console.inc")
         with open(inc, "wb") as f:
             f.write("\ufeff// GUID IID_ID3D12Foo ordinal 28\r\n".encode("utf-8"))
-        con = S.parse_scarab_iid_console(inc)
+        con = S.parse_ref_iid_console(inc)
         assert con == {"IID_ID3D12Foo": 28}, con
 
 
-def test_check_scarab_and_cli_guard_bad_paths_and_decoding():
+def test_check_ref_and_cli_guard_bad_paths_and_decoding():
     import io
     import tempfile
     from contextlib import redirect_stdout
 
     with tempfile.TemporaryDirectory() as tmp:
-        # Empty --scarab "" must not silently pass.
+        # Empty --reference "" must not silently pass.
         out = io.StringIO()
         with redirect_stdout(out):
-            rc = S.main(["--scarab", ""])
+            rc = S.main(["--reference", ""])
         assert rc == 1, rc
         assert "FAIL:" in out.getvalue(), out.getvalue()
 
@@ -199,7 +199,7 @@ def test_check_scarab_and_cli_guard_bad_paths_and_decoding():
         with open(os.path.join(ext_doc, "console-extension-catalogue.tsv"), "wb") as f:
             f.write(b"method\tFirstMethod\r\n")
 
-        errors, _notes = S.check_scarab(tmp)
+        errors, _notes = S.check_reference(tmp)
         assert any("iid_table.cpp" in e for e in errors), errors
         assert any("iid_console.inc" in e for e in errors), errors
 
@@ -214,11 +214,11 @@ if __name__ == "__main__":
     test_sdk_discovery_sorts_versions_numerically()
     test_sdk_discovery_skips_a_newer_driver_kit_folder()
     test_check_guid_values_rejects_negative_components()
-    test_scarab_parsers_handle_bom_and_crlf()
-    test_check_scarab_and_cli_guard_bad_paths_and_decoding()
+    test_ref_parsers_handle_bom_and_crlf()
+    test_check_ref_and_cli_guard_bad_paths_and_decoding()
     # Call the two optional checks through their real definitions so this runner cannot drift from them; both
-    # raise unittest.SkipTest when their inputs (SDK headers, SCARAB_REF) are absent.
-    for optional in (test_standard_iids_match_sdk, test_scarab_cross_check):
+    # raise unittest.SkipTest when their inputs (SDK headers, XS_SURFACE_REF) are absent.
+    for optional in (test_standard_iids_match_sdk, test_ref_cross_check):
         try:
             optional()
         except unittest.SkipTest as skip:

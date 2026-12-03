@@ -3,8 +3,8 @@
 ; at run time (not inline constants, which the driver could fold). The V# in s[0:3] points at 0x1000
 ; (num_records 16); the test seeds 0x1000..0x100c with a..d = 0xaedbe6ff 0x00008800 0x7fc10001 0xc0200000
 ; (-1e-10, f16 -2^-13 in the low half, NaN, -2.5).
-; Expected words, measured on RDNA2 hardware (AMD Radeon RX 6800, gfx1030, hw-oracle tool from the AnyPS5
-; project, all four IEEE/DX10_CLAMP mode combinations, wave32 and wave64):
+; Expected words, measured on RDNA2 hardware (AMD Radeon RX 6800, gfx1030,
+; all four IEEE/DX10_CLAMP mode combinations, wave32 and wave64):
 ;   fract_f32(-1e-10)       = 0x3f7fffff  (1 - 1e-10 rounds to 1.0; the hardware gives the largest float below 1)
 ;   fract_f16(-2^-13)       = 0x3bff      (likewise in f16; the high half of the destination, 0, is kept)
 ;   max_f32(NaN, -2.5)      = 0xc0200000  (a NaN operand gives the other operand)

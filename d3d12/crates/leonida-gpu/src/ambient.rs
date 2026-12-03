@@ -9,8 +9,7 @@
 //! and bounded by a multiple of it.
 //!
 //! That a stand-in can be put there, and in which of the program's images,
-//! is beloooo's find (VIctory-Belobug-AMD, 06031237, 4f45ab88, cd9f78ce,
-//! GPL-3.0-or-later), which puts a constant there, shaded in creases from the
+//! is another fork's find, which puts a constant there, shaded in creases from the
 //! scene's depth. The estimate here is worked out from the frame instead, so
 //! it follows the hour, the room and its lamps by itself: the light the
 //! visible surfaces send out (the title keeps it for its own screen traces:
@@ -26,7 +25,7 @@
 //! `LEONIDA_AMBIENT`:
 //! - unset or `0`/`off`: the title's own output.
 //! - a number: that share of the estimate (1: all of it).
-//! - `constant:<level>`: the constant, as beloooo's fork has it.
+//! - `constant:<level>`: the constant, as another fork has it.
 //!
 //! `LEONIDA_AMBIENT_SHADE=<strength>,<radius in metres>` sets the creases.
 //!
@@ -88,11 +87,11 @@ pub(crate) const RADIANCE: (u8, u32) = (1, 16);
 /// Where the light the air scatters is.
 pub(crate) const AIR: (u8, u32) = (1, 32);
 /// Where `CS_UpdateHistory` keeps the reflections (R32_UINT of R9G9B9E5):
-/// the place lepotane/VIctory-leonida measured.
+/// the place another fork measured.
 pub(crate) const REFLECTIONS: (u8, u32) = (1, 40);
 /// Where `CS_SpatialFilterAlpha` writes the light of transparent surfaces and
 /// particles (a volume of R11G11B10; its direction goes to (1, 16)), as
-/// KyleS98/VIctory-Neo a6e85c6 measured.
+/// another fork measured.
 pub(crate) const ALPHA: (u8, u32) = (1, 24);
 
 /// Where the fork read the depth of the resolve its prison scene runs
@@ -116,8 +115,7 @@ pub(crate) const TRUE_DEPTH: (u8, u32) = (0, 688);
 /// the fork keeps it off while it is tried (it changes the picture: the
 /// creases' shade starts to act), so it is off here too.
 ///
-/// From edsuuu/VI-BR-PORT 783b2e1 (edsuuu; `VICTORY_AMBIENT_TRUE_DEPTH`),
-/// GPL-3.0.
+/// (`VICTORY_AMBIENT_TRUE_DEPTH`)
 pub(crate) fn true_depth() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| std::env::var_os("LEONIDA_AMBIENT_TRUE_DEPTH").is_some_and(|v| v == "1"))
@@ -172,8 +170,7 @@ fn air() -> f32 {
 /// for that long after such a jump the light the title's own resolve left is
 /// bounded by the estimate, not `LEONIDA_AMBIENT_MOST` times it. Live with
 /// `LEONIDA_AB=<s>,LEONIDA_AMBIENT_SETTLE` (on: the value asked, or 250,3).
-/// From avatarmanz/ScarlettPort-7900XTX b4ba4bbb and 9576c45f, through
-/// ZigZagBoi1/ScarlettPort f059bbf (GPL-3.0-or-later), without the light
+/// Without the light
 /// probe.
 #[derive(Clone, Copy)]
 struct Settle {
@@ -256,7 +253,7 @@ fn most() -> f32 {
 /// title left them). Also pulls colours far from grey towards it: the
 /// misses' sky and stale history are what made eyes and posters glow.
 ///
-/// Off unless asked for since the renderer changed (cool_fox's, with DLSS
+/// Off unless asked for since the renderer changed (with DLSS
 /// in place of the title's upscaler): it had not been shown to do what it
 /// is for there. It had not run there at all: the title dispatches
 /// `CS_UpdateHistory` indirectly, and the guard followed direct dispatches
@@ -275,7 +272,7 @@ fn reflect_most() -> f32 {
         set.trim().parse().ok().filter(|v: &f32| v.is_finite() && *v >= 0.0).unwrap_or(0.0)
     });
     // Leonida: `LEONIDA_AB=<s>,LEONIDA_REFLECT_MOST` turns it on (the value
-    // asked, or 0.5 as maren-halv/VIctory-DXR 6c30d58 had it) and off by turns,
+    // asked) and off by turns,
     // to compare the same place both ways in one run.
     #[cfg(feature = "diagnostics")]
     if let Some(on) = crate::ab::pick("LEONIDA_REFLECT_MOST") {
@@ -293,8 +290,8 @@ fn reflect_most() -> f32 {
 /// walls and ceilings near black. `LEONIDA_AB=<s>,LEONIDA_AMBIENT_FLOOR`
 /// turns it on (the value asked, or 0.4) and off by turns.
 ///
-/// From DoubleGhosty/cool_fox 98c3333 (`VICTORY_AMBIENT_FLOOR`, 0.4 in its
-/// launcher), GPL-3.0-or-later.
+/// (`VICTORY_AMBIENT_FLOOR`, 0.4 in its
+/// launcher).
 fn floor() -> f32 {
     static SET: OnceLock<f32> = OnceLock::new();
     let set = *SET.get_or_init(|| {
@@ -327,8 +324,8 @@ fn floor() -> f32 {
 /// the sky the light around is of the sky's order and the bound changes
 /// little.
 ///
-/// From KyleS98/VIctory-Neo a6e85c6 (`VICTORY_AMBIENT_ALPHA`, specks gone at
-/// 1 and at 4 in the story's first house), GPL-3.0-or-later.
+/// (`VICTORY_AMBIENT_ALPHA`, specks gone at
+/// 1 and at 4 in the story's first house).
 fn alpha() -> f32 {
     static SET: OnceLock<f32> = OnceLock::new();
     let set = *SET.get_or_init(|| {
@@ -491,8 +488,8 @@ void clear_air(uint3 at : SV_DispatchThreadID) {
     // A cell that holds no number (NaN) or an infinity (its exponent bits all set) is added up
     // along every view ray through it, and the upscaler shows a NaN as black (a black sun, black
     // or white patches). No comparison with a NaN holds, so the cap below let it through: such a
-    // cell is no light. After voidopcode/vilocity bf68945 (GPL-3.0), whose volume also carries
-    // what the air lets through; this one is colour alone.
+    // cell is no light. (Another fork's volume also carries
+    // what the air lets through; this one is colour alone.)
     if (any((asuint(c) & 0x7f800000u) == 0x7f800000u)) { scattered[at] = float3(0.0, 0.0, 0.0); return; }
     float has = dot(c, LUMA);
     if (has > cap) scattered[at] = c * (cap / has);
@@ -548,7 +545,7 @@ void raise(uint3 at : SV_DispatchThreadID) {
     float3 dy = abs(u.z - c.z) < abs(d.z - c.z) ? c - u : d - c;
     float3 n = normalize(cross(dy, dx) + float3(0, 0, -1e-9));
     if (dot(n, c) > 0.0) n = -n;
-    // How open it is (as in beloooo's cd9f78ce).
+    // How open it is.
     float open = 1.0;
     float px = min(radius * size.y / (2.0 * tan_y * c.z), 128.0);
     float noise = frac(52.9829189 * frac(dot(float2(p), float2(0.06711056, 0.00583715))));
@@ -598,11 +595,9 @@ void raise(uint3 at : SV_DispatchThreadID) {
     found = max(found, float3(1.0, 0.98, 0.94) * lowest * open);
     float3 was = unpack(light[p]);
     // Magenta (green far below red and blue) is what the probes' memory held, not light.
-    // Ported from cocainebunnylaboratories/cblvictoryvi 1bf62e1 (after Belobug/VIctory-Belobug-AMD 81ebb7bd, GPL-3.0).
     if (MAGENTA_DROP && was.g < 0.5 * min(was.r, was.b) && max(was.r, was.b) > 0.02) was = 0.0;
     // The same for a neon green far above red and blue (`LEONIDA_AMBIENT_GREEN=1`) and a blue far above green
-    // and above red (`LEONIDA_AMBIENT_BLUE=1`). After lobomfz/VIctory-xmem 5a60834 (GPL-3.0), from coastingVI
-    // via dfmbrollins/victory-linux-nvidia.
+    // and above red (`LEONIDA_AMBIENT_BLUE=1`).
     if (GREEN_DROP && was.g > 1.8 * max(was.r, was.b) && was.g > 0.05) was = 0.0;
     if (BLUE_DROP && was.b > 2.5 * was.g && was.b > was.r && was.b > 0.02) was = 0.0;
     // What the program left counts as far as it can be true: the sky's light
@@ -617,7 +612,7 @@ void raise(uint3 at : SV_DispatchThreadID) {
     // Leonida (`LEONIDA_AMBIENT_NEAR`): without ray tracing the title's probe resolve leaves stale tiles
     // of 16x16 where its probes found nothing, and `max` kept them as a mosaic on faces and hair; near
     // surfaces take the estimate, and past 100 m what was there comes back, fully by 250 m, for the sky's
-    // light. After DoubleGhosty/cool_fox b0906d4 (NoLogicAlan's fix of its issue #151, GPL-3.0).
+    // light.
     float far_off = NEAR_FOUND ? saturate((c.z - 100.0) / 150.0) : 1.0;
     light[p] = pack(lerp(found, max(was, found), far_off));
 }
@@ -651,9 +646,7 @@ unsafe impl Sync for Pass {}
 /// Leonida: whether near surfaces take the light pass's estimate instead of the larger of it and what the
 /// title's probe resolve left there (`LEONIDA_AMBIENT_NEAR=1`; off by default until a tour has shown faces
 /// and hair with and without it). Without ray tracing the resolve leaves stale tiles of 16x16 where its
-/// probes found nothing, and the larger of the two kept them as a mosaic on faces and hair. After
-/// DoubleGhosty/cool_fox b0906d4 (NoLogicAlan's fix of its issue #151, GPL-3.0), without that commit's other
-/// clamps: Leonida's passes cap what was there by the estimate already.
+/// probes found nothing, and the larger of the two kept them as a mosaic on faces and hair. Leonida's passes cap what was there by the estimate already.
 fn near_found() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| crate::switch::on("LEONIDA_AMBIENT_NEAR"))
@@ -661,7 +654,7 @@ fn near_found() -> bool {
 
 /// Leonida: which other colours of garbage the light pass drops from what the title's probe resolve left, as
 /// it drops magenta (`LEONIDA_AMBIENT_MAGENTA`): neon green (`LEONIDA_AMBIENT_GREEN=1`) and blue
-/// (`LEONIDA_AMBIENT_BLUE=1`). Off by default: seen on Linux with RADV (lobomfz/VIctory-xmem 5a60834), not yet
+/// (`LEONIDA_AMBIENT_BLUE=1`). Off by default: seen on Linux with RADV, not yet
 /// on a Windows driver, and a strongly green or blue light that is real would go too.
 fn colour_drops() -> (bool, bool) {
     static ON: std::sync::OnceLock<(bool, bool)> = std::sync::OnceLock::new();

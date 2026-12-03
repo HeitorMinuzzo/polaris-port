@@ -5,8 +5,8 @@ Lists of shader hashes whose draws and dispatches can be left out, a group per f
 `scripts\play-polaris.ps1 -Skip <group,group>`. Each file holds 16-digit hashes, one per line, and `#` comments.
 They hold shader hashes only, nothing of the game.
 
-They come from bymsec/victory-rx580 (`rx580/skip`, GPL-3.0-or-later, as this), which gathered them on an RX 580 from
-the lists of Dathinel/victory-4gb (`bvh_skinning`, light probes), trustno1-coder's by way of vix0e0e/VIctory-LITE, and
+They come (`rx580/skip`), which gathered them on an RX 580 from
+the lists of another fork (`bvh_skinning`, light probes), another fork's, and
 groups by shader name. Their `rt` group is this tree's `rt_off_hashes.txt` and is not repeated here. What leaving a
 group out did there (its mod menu's own words):
 

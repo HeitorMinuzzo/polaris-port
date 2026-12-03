@@ -20,8 +20,7 @@
 //! their own ([`screen_budget`]): the title fills its lighting tables with
 //! such draws once, at the world's first frame, and behind a world's worth of
 //! pipelines they were dropped; that run had no lamps and no diffuse light to
-//! its end (run textures-d2, the first after a new translation; Belobug
-//! 18e57db8 found the same).
+//! its end (run textures-d2, the first after a new translation).
 
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
@@ -53,7 +52,7 @@ pub(crate) struct Pending {
     /// LOCAL: how long draws have waited for it so far, counted once over
     /// the threads that waited for it together ([`wait_once`]).
     waits: Mutex<Waited>,
-    /// LOCAL (fxceless a35c557393): the formats its state declares (zeros
+    /// LOCAL: the formats its state declares (zeros
     /// without a graphics state), and the same shaders and state for other
     /// formats bound at a draw ([`for_formats`]): a chain, one link per set.
     pub(crate) formats: TargetFormats,
@@ -151,7 +150,6 @@ const RT_SHADOW_NAMES: [&[u8]; 3] = [b"CS_GenerateShadowMasks_Raytraced", b"CS_R
 /// `CS_SetRTShadowsIndirectArgs`), and lacks `CS_GenerateShadowMasks_Raytraced`
 /// and the two `CS_RaytraceShadows_*`.
 ///
-/// From edsuuu/VI-BR-PORT a04f601 (edsuuu), GPL-3.0.
 fn skip_rt_shadow() -> bool {
     static SKIP: OnceLock<bool> = OnceLock::new();
     *SKIP.get_or_init(|| {
@@ -240,8 +238,6 @@ impl Pending {
     /// worker fewer made the others. `LEONIDA_PIPELINE_PANIC_CATCH=0`: the
     /// panic goes on, as before.
     ///
-    /// From aki-gta6/aki-runtime d9d1341 (Aki-Developer; their port of
-    /// fxceless/victory-fork 46da5ee, pull request 1353), GPL-3.0.
     fn make_with(&self, build: impl FnOnce() -> Option<HostPipeline>) {
         static CATCH: OnceLock<bool> = OnceLock::new();
         let catch = *CATCH.get_or_init(|| std::env::var_os("LEONIDA_PIPELINE_PANIC_CATCH").is_none_or(|v| v != "0"));
@@ -287,7 +283,7 @@ pub(crate) fn missing(p: &Pending) -> Option<String> {
 }
 
 /// Why a pipeline has no host pipeline, for the drop counters
-/// (`crate::drops`). From aki-gta6/aki-runtime d9d1341 (Aki-Developer).
+/// (`crate::drops`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Gone {
     /// Left out on purpose (`left_out`).
@@ -508,7 +504,7 @@ fn deadline_on() -> bool {
     crate::toggled!("LEONIDA_PIPELINE_WAIT_DEADLINE")
 }
 
-/// LOCAL (the problem of fxceless issue #1181): whether one pipeline is
+/// LOCAL: whether one pipeline is
 /// waited for at most one budget over the whole run, not one budget every
 /// frame. A pipeline whose make takes longer than the budget (a driver
 /// compile of tens of seconds, or one that never ends) otherwise cost the
@@ -1763,7 +1759,7 @@ mod tests {
     }
 
     /// A build that panics leaves a refused pipeline, and the thread that
-    /// made it goes on (aki-runtime d9d1341, after fxceless 46da5ee).
+    /// made it goes on.
     #[test]
     fn a_panicking_pipeline_is_refused_and_the_worker_continues() {
         let bad = Arc::new(Pending::new(Vec::new(), None));

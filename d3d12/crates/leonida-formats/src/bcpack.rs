@@ -272,8 +272,7 @@ impl Tables {
                 // no entry uses (0 bits). Read the other way (that word
                 // skipped), 2,101,646 of the 2,866,176 blocks of 381 of the
                 // title's BC7 streams came out unlike that decoder's, and none
-                // this way (BC1-BC6 were alike either way). After
-                // trustno1-coder/VIctory-NVIDIA f9de61c5 (GPL-3.0, as this).
+                // this way (BC1-BC6 were alike either way).
                 for v in ix.ix.as_flattened_mut() {
                     *v = r.u16() as i16;
                 }
@@ -959,8 +958,7 @@ fn pbits(mode: u16) -> bool {
 
 /// The channel a block's alpha trades places with (0: none). Only modes 4 and 5 have the field;
 /// in the others control bits 4:3 mean nothing to it, and taken as a rotation they swapped two
-/// channels' precisions and dropped the p-bit. (After fxceless/victory-fork 06702fe8, as
-/// voidopcode/vilocity 4365d81 has it; GPL-3.0.)
+/// channels' precisions and dropped the p-bit.
 fn bc7_rotation(ctrl: u16) -> usize {
     if matches!(ctrl & 7, 4 | 5) { usize::from(ctrl >> 3 & 3) } else { 0 }
 }

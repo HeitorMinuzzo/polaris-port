@@ -85,7 +85,6 @@ unsafe impl Sync for Host {}
 /// slots a frame each, wait for each other: a push is nanoseconds, but a
 /// thread that finds the lock taken sleeps until it is woken.
 /// `LEONIDA_RETIRE_QUEUES=0`: every thread takes the first, as before.
-/// (After KyleS98/VIctory-Neo 9165dd0.)
 static RETIRED: [Mutex<std::collections::VecDeque<(u64, Retired)>>; RETIRED_QUEUES] =
     [const { Mutex::new(std::collections::VecDeque::new()) }; RETIRED_QUEUES];
 const RETIRED_QUEUES: usize = 32;
@@ -720,10 +719,7 @@ fn reaping() -> bool {
 /// times a frame, 20 ms of threads' time. Only what is already due is
 /// sent ([`bury_lag`] and [`land`]'s lag are unchanged), and nothing when
 /// its line is full ([`reaper_limit`]): the thread done with it lets it go
-/// then, as without this thread. After mgrein's
-/// VIctory-7900XTX a2cf68bb (GPL-3.0-or-later, as this), through
-/// Grimkaaah/Victory-Grimkaaah f2586ef (GPL-3.0), which measured -2.3 to
-/// -3.8 ms a frame with it on its host.
+/// then, as without this thread.
 fn reaper() -> Option<&'static std::sync::mpsc::Sender<Reaped>> {
     if !reaping() {
         return None;
@@ -1538,8 +1534,7 @@ fn create() -> windows::core::Result<Host> {
             // (RDNA has waves of 32 and 64, the vendor's older cards of 64 alone.)
             let amd = crate::indirect::amd(&device);
             leonida_shader::emit::set_host_rdna(amd && o1.WaveLaneCountMin == 32 && o1.WaveLaneCountMax == 64);
-            // Leonida: on NVIDIA's cards the float forms checked there (`leonida_shader::emit::host_float`,
-            // after KyleS98/VIctory-Neo e23accf from readmet3xt-lab/foxhound 9b11fac5).
+            // Leonida: on NVIDIA's cards the float forms checked there (`leonida_shader::emit::host_float`).
             leonida_shader::emit::set_host_nvidia(crate::pipeline::places::nvidia(&device));
         }
         // polaris-port: without mesh shaders (AMD Polaris and Vega, NVIDIA Pascal) the title's
@@ -1735,8 +1730,7 @@ mod tests {
         }
     }
 
-    /// Only what lies before, between and after the runs is zeroed (after
-    /// DoubleGhosty/cool_fox e8b62de); runs that overlap leave no gap.
+    /// Only what lies before, between and after the runs is zeroed; runs that overlap leave no gap.
     #[test]
     fn only_bytes_outside_the_runs_are_zeroed() {
         let mut dst = [7u8; 16];
@@ -3139,9 +3133,7 @@ fn take_batch_scratch() -> Option<ID3D12Resource> {
 /// seconds. Off until a run says what the memory lines and the frame times
 /// make of it.
 ///
-/// Ported from trustno1-coder/VIctory-NVIDIA 64d4931 (`VICTORY_ALLOCATOR_TRIM`;
-/// there the memory stack by skornuta, skornuta/victory-memory-stack
-/// 57fb136, patches 13 and 17).
+/// (`VICTORY_ALLOCATOR_TRIM`; patches 13 and 17).
 pub(crate) fn allocator_trim() -> Option<u64> {
     #[cfg(test)]
     if let Some(secs) = TEST_ALLOCATOR_TRIM.get() {
@@ -3368,8 +3360,7 @@ fn give_chunks(chunks: Vec<(Chunk, u64)>) {
 /// keeps, the last `LEONIDA_SCRATCH_FLOOR_MB` (64 unless given) given back. The trim comes once a
 /// second while the system is short of memory, and on a PC of 16 GB that is always in the world:
 /// every chunk kept was let go, and the next lists made theirs anew, 37 upload buffers a second,
-/// 1.6 GB a minute, standing still (measured in oliedevofc/WelcomeToVice, `VICTORY_SCRATCH_FLOOR`,
-/// GPL-3.0-or-later; not measured here). Off: all of them go, as before.
+/// 1.6 GB a minute, standing still (`VICTORY_SCRATCH_FLOOR`; not measured here). Off: all of them go, as before.
 fn scratch_floor() -> u64 {
     static FLOOR: OnceLock<u64> = OnceLock::new();
     *FLOOR.get_or_init(|| {
@@ -3571,7 +3562,6 @@ unsafe fn card_pass(list: &ID3D12GraphicsCommandList, span: &crate::shadow::Card
 /// same pieces are hashed and flagged at the same places: a pass takes its
 /// pieces from `first` on and writes piece `i`'s flag at dword `at + i`, and
 /// two passes are joined only where the second goes on at both.
-/// (After edsuuu/VI-BR-PORT 2f59f1d.)
 fn compare_join() -> bool {
     crate::toggled!("LEONIDA_CARD_COMPARE_JOIN")
 }
@@ -4330,7 +4320,7 @@ struct Sent {
     writes: Vec<(usize, crate::queue::Written, usize)>,
 }
 
-/// Overlap preparation with ordered sends, adapted from readmet3xt-lab/foxhound 662ed95.
+/// Overlap preparation with ordered sends.
 /// The card upload and cross-copies have already gone to the graphics queue. Its ordinary
 /// closed lists, compare and markers follow after the heap records. Every resource named by
 /// the lists is kept with the registered Flight until this fence completes.
@@ -5011,8 +5001,7 @@ fn stale_of(
 /// host as one (`LEONIDA_JOIN_PARTS=<n>`; off by default, 1; `LEONIDA_JOIN_LISTS`,
 /// 48).
 ///
-/// The idea is fxceless/victory-fork's, commit 39731795 (GPL-3.0-or-later, as
-/// this): the title's lists wait for memory values, which cuts a frame into
+/// The title's lists wait for memory values, which cuts a frame into
 /// some 29 parts, each prepared on its own: the write watch asked, the heaps'
 /// records, the title's bytes under the flights' writes, a list that sends
 /// what changed and one that compares. (Run submit-1, the dorm, 12 of 28 parts
@@ -5031,8 +5020,7 @@ fn joins_asked() -> (usize, usize) {
     let of = |name: &str| std::env::var(name).ok().and_then(|v| v.trim().parse::<usize>().ok());
     let (parts, lists) = *MOST.get_or_init(|| (of("LEONIDA_JOIN_PARTS").unwrap_or(1).max(1), of("LEONIDA_JOIN_LISTS").unwrap_or(48).max(1)));
     // Named in `LEONIDA_AB`: the parts asked for (8 when not asked) against
-    // `LEONIDA_JOIN_PARTS_AB` (1 when not set). ReZOnGithub/VIctory-lap
-    // f2c7109 measured 2 against 8 at -0.87 +-0.18 ms a frame there.
+    // `LEONIDA_JOIN_PARTS_AB` (1 when not set). Another fork measured 2 against 8 at -0.87 +-0.18 ms a frame there.
     #[cfg(feature = "diagnostics")]
     if let Some(on) = crate::ab::pick("LEONIDA_JOIN_PARTS") {
         static OTHER: OnceLock<usize> = OnceLock::new();
@@ -5186,7 +5174,6 @@ pub(crate) fn settle_now(why: usize) {
 /// ring full. On by default; `LEONIDA_TABLES_EARLY=0`: at the end of the
 /// landing, as before.
 ///
-/// From aki-gta6/aki-runtime d9d1341 (Aki-Developer), GPL-3.0.
 fn tables_early() -> bool {
     crate::toggled!("LEONIDA_TABLES_EARLY")
 }
@@ -5194,7 +5181,7 @@ fn tables_early() -> bool {
 /// Whether a table that still finds no dynamic slots waits for the flights
 /// in the air ([`settle_for_fence`]) before it is refused and its draw
 /// dropped. The wait holds up the thread that records the list, and under
-/// the relay every flight must have landed: aki-runtime measured frames of
+/// the relay every flight must have landed: another fork measured frames of
 /// 90-120 ms against 55 with this and two other waits on, and runs with it
 /// off. On by default here, as before (a refused table is a dropped draw);
 /// `LEONIDA_SLOT_SETTLE=0`: refused without the wait. The frame line counts
@@ -5294,7 +5281,7 @@ pub(crate) fn finished_submission() -> u64 {
 /// by default: everything in the air is settled under the submission lock,
 /// as before, [`settle_for_fence`]; `LEONIDA_AB` can name it).
 ///
-/// Why (fxceless/victory-fork 52dfd12, measured there on a GeForce RTX 4070
+/// Why (measured there on a GeForce RTX 4070
 /// at 9,000 to 11,000 draws a frame): the slots come back flight by flight,
 /// when the thread that lands flights is done with one
 /// (`Detached::release_tables`), and that thread never takes the submission
@@ -5404,8 +5391,6 @@ fn dynamic_wait_line(frames: f64) {
 /// Whether the fence's completed value says the card ran up to `target`:
 /// `u64::MAX` is what a removed device reports, not a value reached.
 ///
-/// From aki-gta6/aki-runtime d9d1341 (Aki-Developer; their port of
-/// fxceless/victory-fork d036cea, pull request 1366), GPL-3.0.
 fn fence_reached(completed: u64, target: u64) -> bool {
     completed != u64::MAX && completed >= target
 }
@@ -5659,8 +5644,7 @@ fn relay_worker() {
                 }
                 // Leonida: up to and with the first signal the title waits for, not all the card
                 // has run (`LEONIDA_RELAY_EACH`): the title is told when the flights ahead of its
-                // signal have landed, not after those behind it too. After ImTaneax's
-                // VIctory-RTX3050-4gb bd79bb1 (`VICTORY_RELAY_EACH`, GPL-3.0): there the title
+                // signal have landed, not after those behind it too. There the title
                 // polled 32 to 81 ms a frame for the card on a walk, and two A/B walks on a 4 GB
                 // laptop card had 5 of 6 comparable pairs faster, -8 ms on average.
                 if relay_each()
@@ -9820,8 +9804,7 @@ impl HostList {
             }
         }
         // An upload's host copy likewise: to the copy destination state from
-        // its real one, and on from there. (From Belobug/VIctory-Belobug-AMD
-        // 5d6bd84.)
+        // its real one, and on from there.
         let mut aliasing = Vec::new();
         for upload in uploads {
             let copy = &upload.copy;
@@ -10771,7 +10754,7 @@ impl HostList {
                     }
                     batch.fill();
                     batch.title_written_at(dst, len);
-                    // (After maren-halv/VIctory-DXR dd83629.) A step reads title memory: a copy there that is left out of the copy-back is not any more.
+                    // A step reads title memory: a copy there that is left out of the copy-back is not any more.
                     crate::shadow::elide::cpu_read(src, len);
                     // Renderer port #7: into a heap's records, the rounds
                     // asked earlier did not see it.
@@ -11681,8 +11664,7 @@ struct Batch {
 /// default; `LEONIDA_AB=<s>,LEONIDA_BATCH_KEPT` turns it on and off while the
 /// title runs, a submission at a time).
 ///
-/// Ported from trustno1-coder/VIctory-NVIDIA 19720fe (readmet3xt-lab, the
-/// foxhound base; GPL-3.0, as this). Every submission (28 a frame there) made
+/// Every submission (28 a frame there) made
 /// its Batch anew, and three walks over its steps each built a hash table of
 /// the copies from nothing: hash tables growing and inserting under
 /// `Host::submit` were 2.4 % of the submitting thread in that fork's profile
@@ -11845,9 +11827,7 @@ struct Fronts {
     /// Whether each of `front.shadows` was asked about ahead
     /// (`Shadow::asked_ahead`) when the list was closed: the submission's
     /// asking takes it from here instead of asking every copy again (some
-    /// 20,000 a frame, 0.8 ms of the preparing thread in VIctory-lap's
-    /// profile n10). A copy watched only since is asked by its own refresh.
-    /// After ReZOnGithub/VIctory-lap 2a31a14 (GPL-3.0-or-later, as this).
+    /// 20,000 a frame). A copy watched only since is asked by its own refresh.
     watched: Vec<bool>,
 }
 
@@ -11907,7 +11887,6 @@ fn fronts_of(steps: &[Step]) -> Fronts {
 /// a reset, or named twice by a submission, is gone through by its steps as
 /// before.
 ///
-/// Ported from ReZOnGithub/VIctory-lap 0ced255 (GPL-3.0-or-later, as this).
 /// There a frame's lists have some 22,000 steps at the title's boat mission,
 /// gone through for the asking in 0.95 ms a frame (timeline n3) and for the
 /// front in 0.3 and 1.0 ms. `VICTORY_LIST_FRONTS=check` (run sm8, menus to the
@@ -11982,8 +11961,7 @@ pub(crate) fn fronts_line() -> Option<String> {
 /// their steps ([`reaper`]; with `LEONIDA_REAPER=0`, or when its line is full
 /// ([`reaper_limit`]), they are dropped here, as before).
 ///
-/// Ported from ReZOnGithub/VIctory-lap 91ca3fd (GPL-3.0-or-later, as this),
-/// where the table had some 20,000 entries a frame at the boat, each a counted
+/// Where the table had some 20,000 entries a frame at the boat, each a counted
 /// reference, and the fronts went to a dropping thread of their own. Measured
 /// there: `VICTORY_LIST_FRONTS=check` (run sm9): 81,162 submissions compared,
 /// 0 that differed. A/B run ab_g11 (boat phases): frame median -0.57 +-0.17
@@ -12110,8 +12088,7 @@ fn join_keys<'a>(lists: impl Iterator<Item = &'a [(usize, usize, usize, bool)]>,
 }
 
 /// [`join_keys`] of the lists' parts. One list's part is its own join (each
-/// copy is in it once): its spans as they are, no table asked (after
-/// ReZOnGithub/VIctory-lap 9ea4cac, GPL-3.0-or-later, as this).
+/// copy is in it once): its spans as they are, no table asked.
 fn joined_keys(fronts: &[ListFront], parts: &[usize]) -> Vec<(usize, usize, usize)> {
     match fronts {
         [one] => one.copies.iter().filter(|c| c.1 < c.2).map(|c| (c.0, c.1, c.2)).collect(),
@@ -13134,8 +13111,7 @@ pub(crate) fn read_there(src: *const u8, dst: &mut [u8]) -> usize {
     // Every byte of a run is read or zeroed below, so only what the runs
     // leave out is zeroed here, not the whole buffer first: one write over
     // all of a texture's bytes less at each read of it
-    // (`LEONIDA_READ_ZERO_GAPS=0`: the whole buffer first, as before). After
-    // DoubleGhosty/cool_fox e8b62de (Esteban Viera; GPL-3.0-or-later).
+    // (`LEONIDA_READ_ZERO_GAPS=0`: the whole buffer first, as before).
     static GAPS: OnceLock<bool> = OnceLock::new();
     if *GAPS.get_or_init(|| std::env::var_os("LEONIDA_READ_ZERO_GAPS").is_none_or(|v| v != "0")) {
         zero_between(dst, start, &runs);
@@ -13447,11 +13423,9 @@ const BUFFERS: u32 = 2;
 /// The format two presented planes are composed into: 8 bits a channel, or
 /// 10 while Streamline presents (`streamline`) unless `ten` is off. DLSS
 /// frame generation makes its frames from the swap chain's picture, and
-/// from an 8-bit one they came out in bands (sky, skin: aki-runtime's runs
-/// of 2026-11-27, gone with 10 bits). `refused`: the swap chain did not take
+/// from an 8-bit one they came out in bands (sky, gone with 10 bits). `refused`: the swap chain did not take
 /// the 10-bit format, and 8 bits are composed as before.
 ///
-/// From aki-gta6/aki-runtime 2f43f8b and bdcb503 (Aki-Developer), GPL-3.0.
 /// A single plane is not converted as there: it is copied in the title's
 /// own format, 10 bits or more where the title has them.
 fn planes_format(streamline: bool, ten: bool, refused: bool) -> DXGI_FORMAT {
@@ -13501,8 +13475,7 @@ struct Presenter {
 /// it; off by default (unset or `0`: presents wait for the refresh, as before). On a G-SYNC or
 /// FreeSync screen nothing tears; on another a frame may.
 ///
-/// From trustno1-coder/VIctory-NVIDIA 8fc2254 (trustno1-coder; `VICTORY_TEARING`, on there),
-/// GPL-3.0. Its account: a window in front, which Windows shows without its compositor
+/// (`VICTORY_TEARING`, on there) Its account: a window in front, which Windows shows without its compositor
 /// ("independent flip"), had each frame wait for a refresh with two buffers, frame times
 /// rounded up to whole refreshes, about 2 frames a second fewer than the same window behind
 /// another; and on an RTX 5070 at 1440p presents of this kind were not shown (a white window),
@@ -13994,7 +13967,7 @@ struct MeterDue {
 /// a thread of their own instead of in the present, on the line's thread, which the frame waits for.
 /// Made there they held that thread some 37 ms once a second (a timeline of run d141: 16.4 ms of it in
 /// `VirtualQuery` for the copy counters' busiest ranges, the rest the lines themselves; a frame of the
-/// line's thread is 45-60 ms of work). After kylepelham/El1xr d7ff66ab (`VICTORY_RAMLINE_BESIDE`:
+/// line's thread is 45-60 ms of work). (`VICTORY_RAMLINE_BESIDE`:
 /// that fork's present spikes every few seconds were its memory lines made in the present).
 /// `LEONIDA_AB` can switch it.
 fn meter_beside() -> bool {

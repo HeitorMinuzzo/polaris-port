@@ -1,8 +1,8 @@
-//! Game patches after ZiZc3's VI-Patch (<https://github.com/ZiZc3/VI-Patch>), a patch set for the PS5 build of
+//! Game patches after a patch set for the PS5 build of
 //! the title: the same changes, made to the Xbox Series executable. `docs/vi_patch.md` lists them all, with the
 //! ones that are not here and why.
 //!
-//! VI-Patch has no licence, so nothing of it is copied. Its patches are addresses and bytes of the PS5
+//! A PS5 patch set has no licence, so nothing of it is copied. Its patches are addresses and bytes of the PS5
 //! executable, which are of no use here anyway: taken is what a patch does (its README says), and each place
 //! below was found in the Xbox executable by what the code there does. The bytes are this file's own.
 //!
@@ -161,8 +161,8 @@ const FIFTY_NINE: &[u8] = &[0xB8, 59, 0, 0, 0, 0xC3];
 /// microseconds (+0x98f84ac), truncated. With [`FPS_60`] the interval is 1 000 000 / 60 = 16 666 (an integer
 /// division) and the answer 60, and from 60 on the title halves a per-frame count it hands the scripts
 /// (+0x234490: 1.0 below 60, 0.5 from 60), made for twice the frames it draws here. Told 59 the count is the
-/// title's own. After trustno1-coder/VIctory-NVIDIA PR #65 (59 told, 0.985 of real time measured at 30 to 36 frames
-/// a second) and kylepelham/El1xr's `sim_target.rs` (GPL-3.0), whose notes describe the halving; the function's
+/// title's own. (59 told, 0.985 of real time measured at 30 to 36 frames
+/// a second) and another fork's `sim_target.rs`, whose notes describe the halving; the function's
 /// bytes and the interval it reads are checked here against the 1.0.2.1 executable.
 pub(crate) const SCRIPTS_59: GamePatch = GamePatch {
     name: "60 fps: the scripts told 59",
@@ -182,7 +182,7 @@ pub(crate) const NO_VIGNETTE_ENV: &str = "LEONIDA_VIPATCH_NO_VIGNETTE";
 /// No dark corners when aiming or driving fast.
 ///
 /// The title blends exposure ("spot meter") profiles, looked up by the `joaat` of their names, in one function:
-/// a profile for each state that is on, the default one last. VI-Patch's notes name the two that darken the
+/// a profile for each state that is on, the default one last. A PS5 patch set's name the two that darken the
 /// corners, `SPOTMETER_aiming` and `SPOTMETER_fast`; their hashes (of the lower-cased names: `0x1791bd90`,
 /// `0xf2b6fe6c`) are each in the executable once, in that function, each after a conditional jump over its
 /// lookup and blend. Both jumps (`jne`, `75`) become unconditional (`jmp`, `EB`), so the two profiles are never

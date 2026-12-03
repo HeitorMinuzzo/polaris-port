@@ -141,7 +141,6 @@ struct Shard {
     written: BTreeMap<usize, u64>,
     /// The largest asking in `written` (notes only go up, so it never falls):
     /// a part whose largest is not past a floor holds nothing newer than it.
-    /// Ported from maren-halv/VIctory-DXR 79a92c7 (GPL-3.0).
     max_written: u64,
     /// The same for each of a page's sixteen parts ([`KERNEL_PAGE`]), where
     /// the parts are known ([`parts_on`]); a page that is not here was
@@ -196,7 +195,7 @@ impl Notes {
 
     /// Whether `pred` holds for every note of pages `[first, last)` newer than
     /// `floor`, in no order: a part whose largest note is not newer is passed
-    /// over without a look. (maren-halv/VIctory-DXR 79a92c7, GPL-3.0.)
+    /// over without a look.
     fn all_newer(&self, first: usize, last: usize, floor: u64, mut pred: impl FnMut(usize, u64) -> bool) -> bool {
         match pieces(first, last) {
             Some(mut pieces) => pieces.all(|(from, to)| {
@@ -254,7 +253,7 @@ impl Notes {
 
 /// The pieces of pages `[first, last)` in page order, each in one part;
 /// `None` for a range of more pieces than is worth walking (then each part
-/// is looked at once). Ported from TaynanGT/Vice-Tay 2205ada (GPL-3.0): an
+/// is looked at once). An
 /// iterator, no list allocated per call.
 fn pieces(first: usize, last: usize) -> Option<impl Iterator<Item = (usize, usize)>> {
     let (a, end) = if first < last { (first >> SHARD_SHIFT, ((last - 1) >> SHARD_SHIFT) + 1) } else { (0, 0) };
@@ -385,7 +384,7 @@ static JOURNAL: RwLock<Journal> = RwLock::new(Journal {
 /// its range ([`asked`], [`writes`], [`nothing_new`]), under the journal's
 /// lock, and the submission's asking once for each of its ranges
 /// ([`ask_rest`]): some 8,500 refreshes a frame, a few hundred ranges. The
-/// answers are the same either way. (After TaynanGT/Vice-Tay 755dc92.)
+/// answers are the same either way.
 fn ahead_index() -> bool {
     crate::toggled!("LEONIDA_AHEAD_INDEX")
 }
@@ -406,7 +405,6 @@ fn ahead_index() -> bool {
 /// What changes for the others: a range that does not meet those is asked
 /// about while a submission's asking is under way, and its answer noted
 /// under a number of its own, as it was before and after such an asking.
-/// (After maren-halv/VIctory-DXR 965e092.)
 fn ask_ranges() -> bool {
     crate::toggled!("LEONIDA_ASK_RANGES")
 }
@@ -828,7 +826,7 @@ fn kernel_written(first: usize, last: usize) -> Option<Vec<(usize, u16)>> {
 /// But the reset makes every written page between them clean again, the
 /// title's own pages among them, and the title's next write to each takes a
 /// fault to mark it written once more: two other ports join across far less
-/// for that (elaboratecl/VIctory-AMD-4K c825a48, 256 KiB, against fault
+/// for that (256 KiB, against fault
 /// storms on the title's threads; PlayGreg6Web 4a503204, 1 MiB, with the
 /// kernel's cost by the range: about 0.5 us a MiB). Named in `LEONIDA_AB`, the
 /// gap asked for against `LEONIDA_ASK_GAP_KB_AB` (256 when not set).
@@ -3492,7 +3490,7 @@ fn open_given(g: &Guards, start: usize, end: usize, given: Option<&[usize]>) -> 
 /// are writable afterwards whatever they were. Other memory at a guarded
 /// address is another allocation, where the run's change fails; what this
 /// does not see is a protection the title changed itself inside a view,
-/// behind the run's first block. (After XaviFortes/VIctory-RDNA 8abd367.)
+/// behind the run's first block.
 fn unguard_runs() -> bool {
     crate::toggled!("LEONIDA_UNGUARD_RUNS")
 }
@@ -3650,7 +3648,7 @@ impl Drop for KernelWrite {
 /// under such writes, holding the bytes from before; opening them cost
 /// nothing seen.
 ///
-/// Bits 2 and 8 (Leonida, after fxceless/victory-fork e4245f3, GPL-3.0):
+/// Bits 2 and 8 (Leonida):
 /// the black skin and faces. A texture picked by index is uploaded when its
 /// slot is first looked at; the title often streams its levels in after
 /// that, through DirectStorage or a plain read, which no guard sees. The
@@ -4524,7 +4522,7 @@ pub(crate) fn install() {
 /// address space held against every change of protection meanwhile; a title
 /// thread whose write faulted on a block another thread had just opened asks
 /// so ([`writable`]). `QueryWorkingSetEx` says what one page is and walks
-/// nothing. (After KyleS98/VIctory-Neo 0fb1e38.)
+/// nothing.
 fn page_ask() -> bool {
     crate::toggled!("LEONIDA_PAGE_ASK")
 }
@@ -4644,7 +4642,7 @@ pub(crate) fn fault_asks_line(frames: f64) {
 /// Sets the guard flag again on the page holding `at` (the address the fault reported, if it did),
 /// with the protection the page has now: the fault cleared the flag. False, and counted by
 /// [`not_rearmed`], if the address is not known, the page is not committed any more, or its
-/// protection cannot be set. (zocram4cc, TaynanGT/Vice-Tay fa11650 and c277533.)
+/// protection cannot be set.
 fn rearm_guard(at: Option<usize>) -> bool {
     use windows_sys::Win32::System::Memory::{MEM_COMMIT, MEMORY_BASIC_INFORMATION, PAGE_GUARD, VirtualProtect, VirtualQuery};
     let done = at.is_some_and(|at| {
@@ -4735,7 +4733,7 @@ mod parts_tests {
     }
 
     /// In order or as a list, the ranges asked ahead hold the same: what
-    /// lies in one of them. (After TaynanGT/Vice-Tay 755dc92's test.)
+    /// lies in one of them.
     #[test]
     fn ranges_asked_ahead_hold_what_lies_in_one_of_them() {
         let all = [(30, 40), (12, 14), (10, 16), (15, 35), (40, 48), (10, 20), (10, 20), (50, 51), (60, 61), (59, 62)];
@@ -4782,7 +4780,7 @@ mod parts_tests {
 
     /// An asking of many ranges holds those and no others: a range between
     /// them is another thread's at once, one that meets them only when they
-    /// are let go. (After maren-halv/VIctory-DXR 965e092's test.)
+    /// are let go.
     #[test]
     fn an_asking_of_many_ranges_leaves_the_others_free() {
         // (Page numbers no memory has: nothing else asks about them.)

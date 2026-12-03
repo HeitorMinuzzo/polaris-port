@@ -4,7 +4,7 @@
 #   scripts\smooth-motion.ps1 -State off
 # It writes one per-application setting in the driver's own profile store through NVAPI (no administrator, no other
 # application touched); the NVIDIA App should be closed while it runs. It takes effect at the next start.
-# The setting's ID (0xB0D384C0, "Smooth Motion - Enable") was found by lepotane/VIctory-leonida (GPL-3.0); the
+# The setting's ID (0xB0D384C0, "Smooth Motion - Enable") was; the
 # NVAPI entry points are the documented ones of nvapi64.dll's query interface.
 param(
     [ValidateSet('query', 'on', 'off')][string]$State = 'query',

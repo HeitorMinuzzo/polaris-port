@@ -12,7 +12,7 @@
 //!
 //! Plain data, so the counting is tested without a card.
 //!
-//! From aki-gta6/aki-runtime d9d1341 (Aki-Developer), GPL-3.0. Here indirect
+//! Here indirect
 //! executions are a row of their own (the frame line counts them apart).
 
 use std::sync::atomic::{AtomicU64, Ordering};

@@ -404,9 +404,7 @@ fn simulate(insts: &[Inst], wave: u32, saved: Value) -> Left {
         };
         // A v_add_f16 whose op_sel picks a high half (of a source, or the destination's) is not the
         // low-half sum the folds read, so it is not followed. (v_permlanex16's same bits are its
-        // fetch-inactive and bound controls, and stay out of this.) After Bebrik229/
-        // VIctory-NVIDIA-Hybrid 360f5979a0 and aa8cd0c02c (co-author prostozazozin; GPL-3.0, as this),
-        // the two together.
+        // fetch-inactive and bound controls, and stay out of this.)
         let high_half = name == "v_add_f16" && v.opsel != 0;
         let modifiers = v.abs != 0 || v.neg != 0 || high_half || v.clamp || v.omod != 0 || v.sdwa.is_some();
         if name == "v_readlane_b32" {
@@ -1360,7 +1358,7 @@ mod tests {
 
     /// A saveexec of every lane whose restore is not in the block (it lies in a later one) is no
     /// section, and the sections after it in the block are still found: the scan used to stop at the
-    /// first unmatched one. (shh, ported from the sibling VIctory tree, TaynanGT/Vice-Tay 17e3e2c.)
+    /// first unmatched one. (shh, ported from the sibling VIctory tree)
     #[test]
     fn an_unmatched_saveexec_leaves_the_later_sections_of_its_block() {
         let total = |w: &[u32], start: usize| {

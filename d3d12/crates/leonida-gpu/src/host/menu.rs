@@ -112,7 +112,7 @@ const ITEMS: &[Item] = &[
     Item { var: "LEONIDA_DYNAMIC_SLOTS", label: "DESCRIPTOR SLOTS", values: &[("524288", "524288"), ("262144", "262144"), ("1000000", "1000000")], live: false },
     Item { var: "LEONIDA_CARD_BUFFERS_MB", label: "CARD BUFFERS MB", values: &[("1536", "1536"), ("1024", "1024"), ("2048", "2048"), ("512", "512"), ("0", "0 OFF")], live: false },
     Item { var: "LEONIDA_OWN_UPSCALER", label: "OWN UPSCALER", values: UNSET_ON, live: false },
-    // The game patches after VI-Patch that have a switch (docs/vi_patch.md); the loader reads them when it maps the title.
+    // The game patches that have a switch (docs/vi_patch.md); the loader reads them when it maps the title.
     Item { var: "LEONIDA_VIPATCH_NO_VIGNETTE", label: "NO VIGNETTE (VI-PATCH)", values: UNSET_ON, live: false },
     Item { var: "LEONIDA_D3D12_DRED", label: "CRASH BREADCRUMBS", values: &[("light", "LIGHT"), ("", "OFF")], live: false },
 ];

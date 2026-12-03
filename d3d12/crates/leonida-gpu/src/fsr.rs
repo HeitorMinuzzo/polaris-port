@@ -1,6 +1,6 @@
 //! Leonida: AMD FSR 3 frame generation, for cards DLSS Frame Generation does not run on (RTX 20 and 30, and
-//! others with Direct3D 12). Ported from trustno1-coder/VIctory-NVIDIA (`crates/victory-gpu/src/streamline/fsr.rs`,
-//! `29d8dbf` and later, GPL-3.0), fitted to this tree's presenter and to the inputs [`crate::fg`] keeps.
+//! others with Direct3D 12). (`crates/victory-gpu/src/streamline/fsr.rs`,
+//! `29d8dbf` and later), fitted to this tree's presenter and to the inputs [`crate::fg`] keeps.
 //!
 //! - `LEONIDA_FSR_FRAMEGEN=1` at the start: the presenter's swap chain is FidelityFX's frame interpolation swap
 //!   chain, and each present is told the depth and motion vectors of the last upscale (the same inputs DLSS Frame

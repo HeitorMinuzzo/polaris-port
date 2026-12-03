@@ -2,8 +2,8 @@
 //
 // A GDK title checks its license at boot (XStoreCreateContext, XStoreQueryGameLicenseAsync) and often its add-ons
 // and package updates. Each XStore* function in xgameruntime.lib asks QueryApiImpl for XStoreImpl and calls one slot
-// with its own arguments after `this`. The class and interface ids and the method order are xodus-gaming/
-// xgameruntime-docs' COM/XStoreImpl pages (GPL-3.0; facts only, nothing copied); IUnknown takes slots 0-2, so the
+// with its own arguments after `this`. The class and interface ids and the method order are the public
+// runtime docs' COM/XStoreImpl pages (facts only, nothing copied); IUnknown takes slots 0-2, so the
 // docs' first method is slot 3. Signatures follow Microsoft's public GDK reference (learn.microsoft.com/gaming/gdk,
 // XStore pages). No GDK header or library code is used.
 //

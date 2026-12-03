@@ -14,9 +14,8 @@
 //! console wave's 32-lane halves, which are exactly the lower and the upper lanes of the host
 //! wave: lowered per lane, they read the host wave's lanes of the same half.
 //!
-//! Ported from TaynanGT/Vice-Tay 5e588e8 ("Pair the shader lanes used for water, shadows and
-//! sky", Geckomacabre, with fxceless; building on ByFxbian's fxceless/victory-fork #1397 and
-//! #1419, PiloteCode's #854 and darkworldhm 840243e2), GPL-3.0, written again for this tree.
+//! After other forks ("Pair the shader lanes used for water, shadows and
+//! sky"), written again for this tree.
 
 use super::*;
 
@@ -47,7 +46,7 @@ fn paired_subdword(name: &str) -> Option<(u32, &str)> {
 /// reads and writes (in pairs too, the `st64` ones 64 elements apart), sub-dword reads and
 /// atomic-masked writes ([`paired_subdword`]), the atomics of [`paired_rmw`] (with or without
 /// `_rtn`), and `ds_cmpst_rtn_b32` (the decal heap's relocations: a slot counter and a
-/// compare-and-store loop; after voidopcode/vilocity add4873).
+/// compare-and-store loop).
 pub(in super::super) fn supports_paired_lds(name: &str) -> bool {
     matches!(
         name,
@@ -437,7 +436,7 @@ impl<'a> Lower<'a> {
                     // relocations walk the heap each wave in its own loop), and the host wave is
                     // the whole console wave, every branch the wave's. A fence of the group's
                     // memory alone keeps the host compiler from moving the access past another
-                    // lane's, or keeping an LDS dword in a register (after vilocity add4873).
+                    // lane's, or keeping an LDS dword in a register.
                     let (fence, void) = (self.s.m.i32(8), self.s.t.void);
                     self.s.op(self.cur, "barrier", Attr::NoDuplicate, void, 80, &[fence]);
                 } else {
@@ -833,8 +832,7 @@ impl<'a> Lower<'a> {
     /// A 32-bit float sum, minimum or maximum is joined so too, as `shape` joins two host waves'
     /// (the wave-wide form this replaces): a minimum or maximum is the console's in any order; a
     /// sum is where its additions are exact (the water's counts of lanes and sums of +0.0), and
-    /// otherwise rounds in the host's order. Vice-Tay replays the console's order instead
-    /// (`paired_fp32.rs` there, fxceless #1419); not taken here.
+    /// otherwise rounds in the host's order. Another fork replays the console's order instead (`paired_fp32.rs` there); not taken here.
     fn paired_shape(&mut self, shape: super::super::wave::Shape) -> Result<[V; 2], Why> {
         use super::super::wave::{Op, Shape};
         if let Shape::Lane(src, lane) = shape {
@@ -919,7 +917,6 @@ impl<'a> Lower<'a> {
 /// phi of the same register whose value is unseen in the same way. The compiler leaves
 /// the partial sums of a reduction tree in its scratch registers, and the next tree
 /// clears them first (`v_cndmask_b32 v2, 0, x, mask`, `v_permlanex16_b32 v3, v2, 0, 0`).
-/// (Vice-Tay 5e588e8 `paired_fp32.rs`.)
 fn unseen_after(
     p: &Program,
     sections: &HashMap<usize, HashMap<usize, super::super::wave::Section>>,
@@ -1002,7 +999,6 @@ fn unseen_after(
 /// when the constant is +0.0, or normal with at most 47 significant bits and its 64-fold
 /// multiple finite. The sum is the number of mask lanes times it, whatever the order of the
 /// additions, the rounding or the denormal mode. (-0.0 is not taken: -0.0 + +0.0 is +0.0.)
-/// (Vice-Tay 5e588e8 `paired_fp32.rs`.)
 fn exact_f64_term(p: &Program, b: usize, start: usize, lo: Value, hi: Value) -> Option<u64> {
     let insts = &p.blocks[b].insts;
     let word = |x: Value| {

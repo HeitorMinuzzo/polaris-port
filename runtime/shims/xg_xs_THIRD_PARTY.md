@@ -11,18 +11,16 @@ display equations.
 The Series descriptor and texture computer ABI and the BC7 fixture
 were cross-checked with [VIctory, commit 2849477][victory], GPL-3.0-or-later,
 in `crates/victory-hle/src/modules/xg.rs`. The output structure sizes were
-also checked against [xbox-emulator, commit 410e01f][xbox-emulator],
-GPL-3.0, in `crates/compat/xg_xs/src/{computer,layout}.rs`.
+also checked against another emulator's `crates/compat/xg_xs/src/{computer,layout}.rs`.
 
-xcl (GPL-2.0-only) provided evidence about GFX10 mip ordering, compressed
-block units and the slot 10 contract. TuxBox (Apache-2.0) provided
+Another runtime provided evidence about GFX10 mip ordering, compressed
+block units and the slot 10 contract. Another project provided
 published differential coverage for tile shapes and mode selection.
 Both were references for behavior. The swizzle equations used here
 come from the original MIT-licensed AMD sources.
 
 [amd]: https://gitlab.freedesktop.org/mesa/mesa/-/tree/mesa-26.2.0/src/amd/addrlib
 [victory]: https://github.com/Marvisak/VIctory/tree/2849477
-[xbox-emulator]: https://github.com/omonkeyz/xbox-emulator/tree/410e01f
 
 ## AMD addrlib
 

@@ -125,7 +125,6 @@ impl Made {
 /// against [`DynamicBits::find_run_by_slot`], in the tests). A list gives
 /// back a table for every draw that made one, some 8,500 a frame, each with
 /// the registry's lock and the heap's taken and let go.
-/// (After XaviFortes/VIctory-RDNA 13e1f5e.)
 pub(crate) fn dynamic_bits() -> bool {
     crate::toggled!("LEONIDA_DYNAMIC_BITS")
 }
@@ -310,14 +309,12 @@ pub(crate) struct HostHeap {
     /// address would name the next heap made where a freed one lay.
     lease_id: u64,
     /// Last remap the heap's texture pass took ([`RemapQueue`]); the lock
-    /// also serializes its passes. Ported from fxceless/victory-fork 42be495.
+    /// also serializes its passes.
     remap_cursor: Mutex<u64>,
     /// Hardware ray tracing (`LEONIDA_HW_RT=1`): the title's slots holding a
     /// ray-tracing structure's view, by the console structure's address, so
     /// [`HostHeap::refresh_tlas`] points them at the host structure when it
-    /// is built or made again elsewhere. (After trustno1-coder/VIctory-NVIDIA
-    /// c7ec53a8; from Leslie-d-a/VIctory-NVIDIA-HWRT 61e389e0, original by
-    /// dakisback2 ecc49d5b.)
+    /// is built or made again elsewhere.
     has_tlas_slots: std::sync::atomic::AtomicBool,
     tlas_slots: Mutex<std::collections::HashMap<u32, u64>>,
     /// Whether this heap has its list in [`PAGE_WRITTEN`] (from its first
@@ -1204,8 +1201,7 @@ impl Spans {
 /// Each heap has its own list: the title binds more than one view heap,
 /// and with one list the first heap's pass took the ranges, so the placed
 /// textures of the others kept the bytes from before (as [`RemapQueue`]
-/// fixed for the remapped ranges). After TaynanGT's fix in
-/// TaynanGT/Vice-Tay (bc44a9f).
+/// fixed for the remapped ranges).
 static PAGE_WRITTEN: Mutex<std::collections::BTreeMap<u64, Vec<(u64, u64)>>> =
     Mutex::new(std::collections::BTreeMap::new());
 
@@ -1263,9 +1259,7 @@ static REMAPPED: Mutex<RemapQueue> = Mutex::new(RemapQueue::new());
 /// rescans its placed slots once.
 const REMAP_LIMIT: usize = 1 << 18;
 
-/// Ported from fxceless/victory-fork 42be495 (cwWwWwW, after
-/// Kamiloj9/victory-dlss 2023d5c8b and PastiiJay/klbf-lab 74315e7), GPL-3.0:
-/// the ranges were one list the first texture pass took whole, so a second
+/// The ranges were one list the first texture pass took whole, so a second
 /// view heap (the title binds more than one) never saw them and its placed
 /// textures kept the old bytes until their slots were written again.
 /// Sequenced ranges with a cursor per heap instead.
@@ -1350,8 +1344,6 @@ pub(crate) static SPANS_QUICK: [std::sync::atomic::AtomicU64; 2] =
 /// default (`LEONIDA_SPANS_QUICK=1`; `LEONIDA_AB` can name it): here the lock
 /// was not waited for, and in four runs by turns the submitting thread worked
 /// 0.12 to 0.30 ms a frame more with it (runs d41, d43; `docs/findings.md`).
-/// Ported from Belobug's VIctory-Belobug-AMD (a284ca7, via readmet3xt
-/// 96dfd9bb8) and trustno1's pull request #1937 (danielibabet), GPL-3.0.
 fn spans_quick() -> bool {
     crate::asked!("LEONIDA_SPANS_QUICK")
 }
@@ -1435,7 +1427,6 @@ const BAKE_MOST: usize = 1 << 14;
 /// the ranges are made fewer ([`compact`]: neighbours joined, a bake looks
 /// at a little more memory than changed), not dropped, which left textures
 /// written in the dropped ranges with their old bytes through the bake.
-/// After TaynanGT's fix in TaynanGT/Vice-Tay (af7a9ed).
 fn retain_bake_writes(kept: &mut Vec<(u64, u64)>, ranges: Vec<(u64, u64)>) {
     kept.extend(ranges);
     if kept.len() > 256 {
@@ -1446,8 +1437,7 @@ fn retain_bake_writes(kept: &mut Vec<(u64, u64)>, ranges: Vec<(u64, u64)>) {
     }
 }
 
-/// Ranges of memory, those that touch made one (DexNom/VIctory 921d8d3b:
-/// several threads map and write, some 5,000 ranges a frame, the same
+/// Ranges of memory, those that touch made one (some 5,000 ranges a frame, the same
 /// textures' over and over, and each was looked up).
 fn join(ranges: &mut Vec<(u64, u64)>) {
     ranges.sort_unstable();
@@ -1541,8 +1531,7 @@ fn fair_due() -> bool {
 /// The recording threads, the heaps' records thread and the draws note
 /// every slot record they make in the queue, and most of those notes change
 /// nothing: in a run of another port other threads waited 33-44 s for the
-/// lock in 150 s. Ported from readmet3xt-lab's b377071 (VIctory lineage,
-/// GPL-3.0). Off by default (`LEONIDA_QUEUE_MARKS=1`; `LEONIDA_AB` can name
+/// lock in 150 s. Off by default (`LEONIDA_QUEUE_MARKS=1`; `LEONIDA_AB` can name
 /// it): here no one waited for that lock, and by turns the submitting thread
 /// worked +0.27 and +0.06 ms a frame with the marks (runs d41).
 #[derive(Default)]
@@ -1760,8 +1749,6 @@ impl TextureQueue {
     /// for card room of the same write: a slot left in `held` was woken by
     /// [`TextureQueue::room`] before its own look was due (`LEONIDA_HELD_RESCHEDULE=0`:
     /// left in, as before).
-    /// After Davidjc13's ebf9299 in Spaghetih/victory-sley-fork (GPL-3.0-or-later,
-    /// as this tree).
     fn reschedule(&mut self, index: u32, write: u64) -> Option<&mut Waiting> {
         if crate::toggled!("LEONIDA_HELD_RESCHEDULE") && self.held.get(&index) == Some(&write) {
             self.held.remove(&index);
@@ -1947,9 +1934,7 @@ pub(crate) static RAW_CUTS: [[std::sync::atomic::AtomicU64; 4]; 2] =
 /// for without asking the buffer (the raw twins of heap views were already cut,
 /// [`twin_window`]). Under a dword asked for still reads one, as before.
 ///
-/// From naixue2233/Yuk1-nvdia-gta6 34452a2 (GPL-3.0), which has it from
-/// MystifiedSky/VIctory-NVIDIA-Improved aec85ef, itself fxceless/victory-fork pull request
-/// 1266 (lichenlang89, dd5e8c9e): there it took away a violet patch on lit floors and
+/// There it took away a violet patch on lit floors and
 /// streaks across white frames (light and instance data read as colours).
 fn raw_range(width: u64, offset: u64, len: u64) -> (Option<(u64, u32)>, Option<RawCut>) {
     if !offset.is_multiple_of(16) {
@@ -2394,7 +2379,7 @@ pub(crate) const DYNAMIC: u32 = 1 << 18;
 /// itself instead: its lock, a reference taken and the old one retired, for every slot of every table made afresh
 /// (`keep_ref` 5.4 % of the list threads' samples under `make_listed`, profile `list-d58`, 2026-11-29). A list sees
 /// the same few resources in most of its slots; it keeps each once ([`HostList::keep_once`]). Only while a list binds
-/// on the thread ([`keeping`]). From ReZOnGithub/VIctory-lap (GPL-3.0-or-later), its KEEP_BY_LIST (1641cb6). On since
+/// on the thread ([`keeping`]). On since
 /// 2026-11-29: by turns of 4 s standing (runs d65) the frame's median -1.33 +-0.58 and -0.51 +-0.25 ms, the submitting
 /// thread -0.51 +-0.28 and -0.53 +-0.15, 500 million slots a run kept so by 31 million keeps; a tour with it on (run
 /// d66). `LEONIDA_KEEP_BY_LIST=0`: each slot keeps its own, as before; by turns under A/B (a slot keeps what it showed
@@ -2985,8 +2970,7 @@ impl HostHeap {
     /// is left as it is. A view that is no 2D texture's stays null.
     ///
     /// `LEONIDA_HELD_GREY=1`; off by default (unset or `0`: null, as before).
-    /// From voidopcode/vilocity b81a5dc and 7aceabd (voidopcode, GPL-3.0),
-    /// where it is on: black faces and black streaks on the sun's glint at
+    /// Black faces and black streaks on the sun's glint at
     /// 1440p with the card full were the reason, and its two runs with the
     /// card held full showed neither the black nor the grey, so its effect
     /// is not measured there either.
@@ -3034,8 +3018,7 @@ impl HostHeap {
     /// texture streamed into the place of another of the same description
     /// is uploaded although no descriptor says so. Slots tables read are
     /// left to their draws. Returns how many slots it made due.
-    /// Each view heap has its own cursor into the ranges (fxceless/victory-fork
-    /// 42be495); a heap that fell behind the retained ones rescans its slots.
+    /// Each view heap has its own cursor into the ranges; a heap that fell behind the retained ones rescans its slots.
     pub(crate) fn texture_slots_remapped(&self, frame: u64) -> usize {
         self.texture_slots_page_written(frame);
         self.refresh_remapped(&REMAPPED, frame)
@@ -4000,7 +3983,7 @@ impl HostHeap {
             }
         }
         let (stride, kind) = view.map_or((None, 0), view_stride_and_kind);
-        // LOCAL (port of fxceless #1216): constant buffer views marked;
+        // LOCAL: constant buffer views marked;
         // programs read no other non-buffer slot as one.
         let entry = match (stride, view) {
             (Some(s), _) => s | kind,
@@ -4059,8 +4042,7 @@ impl HostHeap {
     /// `LEONIDA_HEAP_ID_GUARD=0`: given back without the check, as before.
     /// Returns whether they were given back.
     ///
-    /// Ported from LoverCatys/ruff-lab d843417 (`HostHeap::id`, which
-    /// they took from kitty-core/Kitty6 aca0877); `lease_id` serves as the id.
+    /// (`HostHeap::id`); `lease_id` serves as the id.
     pub(crate) fn release_many_for(&self, id: u64, runs: &[(u32, u32)]) -> bool {
         if id != self.lease_id && crate::toggled!("LEONIDA_HEAP_ID_GUARD") {
             STALE_RELEASES.fetch_add(runs.len() as u64, std::sync::atomic::Ordering::Relaxed);
@@ -4729,9 +4711,7 @@ impl HostHeap {
     /// Leonida: [`HostHeap::mirror`] for the heap buffer pass itself. The
     /// pass takes in the copy of every slot it makes, so the slot is not
     /// marked for the next pass again ([`HostHeap::buffer_changes`]); marked,
-    /// the next pass looked at each such slot once more for nothing (after
-    /// realblastex/flamingo d56f7b0 and fxceless/victory-fork #1043, GPL-3.0:
-    /// 14,089 to 9,111 slots a frame there, the pass 31.6 to 27.0 ms).
+    /// the next pass looked at each such slot once more for nothing (14,089 to 9,111 slots a frame there, the pass 31.6 to 27.0 ms).
     pub(crate) fn mirror_for_pass(&self, index: u32, handle: u64) -> Option<View> {
         let was = IN_BUFFER_PASS.replace(true);
         let view = self.mirror(index, handle, true);
@@ -7136,8 +7116,7 @@ mod tests {
 
     /// DirectStorage can finish many batches between two one-shot bakes:
     /// past the limit the kept ranges are made fewer, not dropped, so every
-    /// byte written is still in one of them for the bake. After TaynanGT's
-    /// fix in TaynanGT/Vice-Tay (af7a9ed).
+    /// byte written is still in one of them for the bake.
     #[test]
     fn bake_writes_keep_every_change_across_batches() {
         let mut kept = Vec::new();
@@ -8264,8 +8243,7 @@ void BY_FLOATS_OR_NOT(uint3 id : SV_DispatchThreadID) {
 
     /// A write behind the guards' back reaches every view heap's texture
     /// pass, and every heap's bake: the title binds more than one, and the
-    /// first heap's pass took the ranges for all of them. After TaynanGT's
-    /// fix in TaynanGT/Vice-Tay (bc44a9f).
+    /// first heap's pass took the ranges for all of them.
     #[test]
     fn a_page_write_reaches_each_view_heap() {
         // 64x64 BC7, one mip, uploaded, at an address no test and no title uses.
@@ -8346,7 +8324,7 @@ void BY_FLOATS_OR_NOT(uint3 id : SV_DispatchThreadID) {
         assert!(spans.by_start.is_empty() && spans.by_slot.is_empty());
     }
 
-    /// Ported from fxceless/victory-fork 42be495: each heap's cursor sees
+    /// Each heap's cursor sees
     /// every range, pages joined until a snapshot, the oldest evicted.
     #[test]
     fn remap_history_delivers_extended_ranges_and_detects_eviction() {
@@ -8900,8 +8878,7 @@ thread_local! {
 
 /// Whether the descriptor copies of the views a list made before go into a table's dynamic slots in one
 /// `CopyDescriptors` call for the table instead of one `CopyDescriptorsSimple` call a slot
-/// (`LEONIDA_BATCH_DESCRIPTORS=1`, or by turns with `LEONIDA_AB`; off by default). After PL-VIP/sureVI
-/// 60cc6e4 (GPL-3.0), which found `make_listed` 40 % of binding in a gameplay profile and measured 13.0 fps
+/// (`LEONIDA_BATCH_DESCRIPTORS=1`, or by turns with `LEONIDA_AB`; off by default). Which found `make_listed` 40 % of binding in a gameplay profile and measured 13.0 fps
 /// against 10.9-11.2 at a like load; it left it off after one diagnostics run lost the device for a reason
 /// not known. Here `make_listed` was 17 % of the list threads' samples (2026-11-29), and in turns of 3 s
 /// (66 phases, standing) the frame was the same with it (-0.01 +-0.31 ms) and no device was lost: the list

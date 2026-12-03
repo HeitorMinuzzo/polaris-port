@@ -247,8 +247,6 @@ fn submit_split(this: This, lists: &[This]) {
         // They have run and are not detached on this path: their tables'
         // slots are given back now, as in `submit_cut`, not at the title's
         // reset. (This path is taken only with `LEONIDA_CUT_WAITS=0`.)
-        // From aki-gta6/aki-runtime d9d1341 (their port of fxceless
-        // af23c65, pull request 1320).
         crate::list::tables_done(&lists[..cut]);
     }
     if cut < lists.len() {
@@ -519,8 +517,7 @@ static AHEAD_WAITED: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
 /// own. Called by the line's thread alone ([`behind`]), which sends the
 /// submissions in their order.
 ///
-/// From PastiiJay/klbf-lab a5f5a75 by way of Fayberr/Victory-United b963101f
-/// (GPL-3.0, as this); there the queues' own threads sent it.
+/// There the queues' own threads sent it.
 #[cfg(windows)]
 fn ahead_of_frame(host: &crate::host::Host) {
     if !crate::draw::passes_ahead() || AHEAD_SENT.swap(true, Ordering::Relaxed) {

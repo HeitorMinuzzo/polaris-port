@@ -66,7 +66,7 @@ fn build() -> [u8; 32] {
             "LEONIDA_BVH_MISS",
             // LOCAL: colours and image stores with NaN made 0.
             "LEONIDA_NAN_SCRUB",
-            // LOCAL (fxceless #1216): constant buffer slots marked.
+            // LOCAL: constant buffer slots marked.
             "LEONIDA_CONSTANT_MARKS",
             "LEONIDA_WAVE_WIDE",
             // Leonida: the loose-LDS last resort (emit/lower.rs with_lds_loose).
@@ -189,8 +189,7 @@ fn parse_names(value: Option<&str>) -> (Vec<String>, Vec<String>) {
 /// does not cost a translation of them all, as `LEONIDA_PAIRED_LANES` and `LEONIDA_WAVE_WIDE`
 /// do.
 ///
-/// After edsuuu/VI-BR-PORT 7318dee, 1fa0ed1 and cf3394b (edsuuu; `VICTORY_WAVE_WIDE_FOR`,
-/// `VICTORY_WAVE_PAIRED_FOR`), GPL-3.0. There the lists are part of every program's key.
+/// (`VICTORY_WAVE_WIDE_FOR`, `VICTORY_WAVE_PAIRED_FOR`) There the lists are part of every program's key.
 ///
 /// And `LEONIDA_LDS_BOUNDS_EXEMPT=<hash>,<hash>`: the programs whose LDS accesses are taken as in
 /// bounds (`FormsFor::lds_unbounded`); unset, the face programs ([`FACE_PROGRAMS`]); `0` or
@@ -228,8 +227,8 @@ fn forms_for(container: &[u8]) -> FormsFor {
 /// a face's normals from its blend shapes. Held to that size (`LEONIDA_LDS_BOUNDS`, on since
 /// 21633b328) their results were zeros, and of a cutscene's faces only the eyes and teeth were
 /// drawn (Series X 1.0.2.1, the interview and the store flashback); six of them run in the
-/// waterside tour (runs d37, d38). Named as the log names shaders. The list is trustno1-coder's
-/// VIctory-NVIDIA 9eb44fa6 (Victorywillbeours222, `VICTORY_LDS_BOUNDS_EXEMPT`), GPL-3.0, measured
+/// waterside tour (runs d37, d38). Named as the log names shaders. The list is another fork's
+/// another fork (`VICTORY_LDS_BOUNDS_EXEMPT`), measured
 /// there on an RTX 5080: faces drawn in both scenes with every other program bounded.
 const FACE_PROGRAMS: [&str; 25] = [
     "38a65783327c30b6", "60c4f9d76c3aed89", "3eed5349508763fb", "25c0eac2493ca478",

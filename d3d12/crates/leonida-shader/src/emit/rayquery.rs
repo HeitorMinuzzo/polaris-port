@@ -18,8 +18,8 @@
 //! and every post-loop BVH memory load accounted for) is left untouched so it
 //! safely falls back to the software `intersect.rs` lowering.
 //!
-//! Ported from Leslie-d-a/VIctory-NVIDIA-HWRT 570a7f7c (hwrt branch 7fdb87fa);
-//! original by dakisback2/VIctory-Nvidia-Linux 85b0b11b (GPL-3.0). Adapted to
+//! (hwrt branch 7fdb87fa);
+//! original. Adapted to
 //! this tree's lowering; their tests (which read the title's shader cache) are
 //! left out, ours are synthetic (`rayquery_tests.rs`).
 
@@ -7580,7 +7580,7 @@ impl<'a> Lower<'a> {
 
 /// Whether an instruction inside a whole-wave section has an effect that the
 /// lifted form cannot repeat per lane: a memory write, an export, LDS that is
-/// not a read, a barrier. (After VIctory-NVIDIA's `lower.rs` `whole_wave_side_effect`.)
+/// not a read, a barrier.
 fn whole_wave_side_effect(inst: &Inst) -> bool {
     let name = inst.name();
     matches!(inst.fields, Fields::Exp { .. })

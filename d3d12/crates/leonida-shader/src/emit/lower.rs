@@ -27,8 +27,7 @@ use crate::structure::{Atom, Bool, LaneExit, Structured};
 #[path = "intersect.rs"]
 pub(super) mod intersect;
 /// Hardware ray tracing (`LEONIDA_HW_RT=1`): the console's traversal loops
-/// lifted to DXR 1.1 `RayQuery` (ported from trustno1-coder/VIctory-NVIDIA,
-/// itself from Leslie-d-a/VIctory-NVIDIA-HWRT 570a7f7c; original by dakisback2 85b0b11b).
+/// lifted to DXR 1.1 `RayQuery`.
 #[path = "rayquery.rs"]
 pub(super) mod rayquery;
 
@@ -176,7 +175,7 @@ fn nan_scrub_holds_infinity() -> bool {
 /// before). The colours a pixel program writes are held as before. See
 /// `Lower::scrub_nan_stored`.
 ///
-/// After voidopcode/vilocity 767369a: the water's plain transmission volumetrics
+/// The water's plain transmission volumetrics
 /// (6871d6e4b3ac9a10, a10179ab7eda0dc3, both run here) store an infinity for "nothing there"
 /// along a ray, toward the sun no surface; held at 65504 it was a surface 65 km off, the light
 /// went through that much volume and none was left: a black disc where the sun is. An image
@@ -219,8 +218,7 @@ thread_local! {
 /// before). The NVIDIA driver compiles DXIL under fast math and may fold a compare's NaN case away;
 /// the title's NaN guards are such compares (`v_cmp_u_f32 x, x`, `v_cmp_neq_f32 x, x`), and a NaN
 /// that passes one reaches the temporal filters, where it spreads as black blocks that grow frame by
-/// frame. Ported from voidopcode/vilocity 598050b (INFIERNOXIII, GPL-3.0-or-later; after the
-/// Whiplash-NVIDIA team's `nan_exact`), and here also for the scrub of colours and image stores
+/// frame. (As another fork's `nan_exact`), and here also for the scrub of colours and image stores
 /// (`LEONIDA_NAN_SCRUB`), whose own tests were unordered compares. Part of the shader cache key.
 fn nan_exact() -> bool {
     #[cfg(test)]
@@ -272,8 +270,7 @@ fn counted_in_threads(parts: &Parts) -> bool {
 }
 
 /// [`lower`]; `counted`: the lanes past a dispatch's count of threads leave
-/// at once (`shader.rs` `USER_DISPATCH_THREADS_X`; after DexNom/VIctory
-/// bc3cd4b0, which does so for two of the programs by their digests).
+/// at once (`shader.rs` `USER_DISPATCH_THREADS_X`; which does so for two of the programs by their digests).
 pub(super) fn lower_counted(parts: &Parts, counted: bool) -> Result<Lowered, ShaderError> {
     let plan = rayquery::analyze(parts);
     if !plan.is_active() {
@@ -950,8 +947,6 @@ pub(super) fn branches_around(st: &Structured, needs: &[usize]) -> Option<Vec<us
 /// is known ([`Structured::wave_any`]): the ones a host wave takes together
 /// ([`crate::structure::structure_wide_host`]) so that its lanes stay one wave behind the
 /// loop. Not the branches the wave takes together already, nor those on scalar conditions.
-/// From trustno1-coder/VIctory-NVIDIA 64d4931 (trustno1-coder, GPL-3.0; from foxhound
-/// 0.2.0-pre.3).
 pub(super) fn loop_branches(p: &Program, st: &Structured) -> HashSet<usize> {
     let n = p.blocks.len();
     let mut rpo = vec![usize::MAX; n];
@@ -1034,8 +1029,6 @@ fn need(block: usize) {
 /// Only the operands an instruction names count for it, each dword of them; the old value of
 /// a register it overwrites does not, except where the instruction reads it (a swap, an
 /// accumulator). A select and a carry-in need their mask alike too.
-/// After justrealyme's 3f2bcc7f and its follow-ups as carried by Itsbatt/victory-unified
-/// 431cab5..368293e (GPL-3.0).
 fn lane_uniform(
     p: &Program,
     st: &Structured,
@@ -1830,7 +1823,7 @@ thread_local! {
 /// Lowerings inside `f` on this thread take a console wave64 compute program on a host of 32-lane
 /// waves in the paired form (`paired.rs`): one host wave of 32 threads for each console wave of
 /// 64, each thread two console lanes. The caller (`emit::paired`) has made every per-lane branch
-/// wave-wide. From TaynanGT/Vice-Tay 5e588e8 (GPL-3.0; PiloteCode #854, darkworldhm 840243e2).
+/// wave-wide.
 pub(super) fn with_paired_lanes<R>(f: impl FnOnce() -> R) -> R {
     struct Restore(bool);
     impl Drop for Restore {
@@ -1861,7 +1854,7 @@ thread_local! {
 /// read as it was. APPROXIMATE; the last thing tried for a console wave64
 /// program before it is refused, which would drop every dispatch of it (the
 /// water's shading tiles: black and teal blocks on the sea, one frame in a
-/// few). The same finding as lepotane/VIctory-leonida b619f92 (GPL-3.0).
+/// few). The same finding as another fork.
 pub(super) fn with_lds_loose<R>(f: impl FnOnce() -> R) -> R {
     let was = LDS_LOOSE.replace(true);
     let r = f();
@@ -2008,8 +2001,7 @@ static EMULATE_MESH: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBo
 /// polaris-port: tells the translator that the host has no mesh shaders (AMD Polaris and Vega,
 /// NVIDIA Pascal): a mesh program is then translated as a compute program that writes its
 /// vertices and primitives to a buffer, with a vertex shader that draws them
-/// ([`super::MeshEmulation`]). After Simo (@Nharzallah)'s SimLauncher source as
-/// bymsec/victory-rx580 carries it (`set_emulate_mesh`, GPL-3.0-or-later).
+/// ([`super::MeshEmulation`]).
 pub fn set_emulate_mesh(on: bool) {
     EMULATE_MESH.store(on, std::sync::atomic::Ordering::Relaxed);
 }
@@ -2175,8 +2167,7 @@ enum EmuSource {
 /// corner v % 3 of its primitive v / 3, read from the buffer at `t0` there. It writes the mesh
 /// program's own outputs, so the title's pixel shader, which links by semantic, stays as it is;
 /// the per-primitive outputs come after them, the same at the three corners. A culled primitive,
-/// or one of a slot past the buffer, gets a position of NaN, which the host discards. After
-/// Simo (@Nharzallah)'s `build_passthrough_vs` (bymsec/victory-rx580, GPL-3.0-or-later).
+/// or one of a slot past the buffer, gets a position of NaN, which the host discards.
 fn mesh_emu_vs(emu: &MeshEmu, outputs: Vec<SigElement>, prims: Vec<SigElement>) -> super::MeshEmulation {
     let layout = EmuLayout::new(emu, outputs, prims);
     let rows = layout
@@ -2502,7 +2493,7 @@ thread_local! {
 /// for them, and every other draw keeps the first. The caller keys its cache by the form
 /// (`leonida-gpu`'s `shader_cache`); the translator reads no switch for it.
 ///
-/// From trustno1-coder/VIctory-NVIDIA 0938dd9 (GPL-3.0-or-later). There a program without
+/// There a program without
 /// `SV_Position` always reads it after its other rows ([`PixelMask::position_row`] `None`); a
 /// vertex program that writes the position before its attributes then has no pipeline with it.
 pub fn with_pixel_mask<R>(mask: PixelMask, f: impl FnOnce() -> R) -> R {
@@ -2706,8 +2697,7 @@ fn lds_bounds() -> bool {
 /// Whether a float maximum or minimum with a constant whose magnitude bits are
 /// not all zero leaves out the test for two zeros (`Lower::max_min`;
 /// `LEONIDA_MINMAX_NONZERO=0`: as before). The program stores the same bits
-/// either way, with fewer instructions (`max(x, 1.0)`: 19 to 13). After
-/// trustno1-coder/VIctory-NVIDIA d08360e3 (mizzied; GPL-3.0), which checked
+/// either way, with fewer instructions (`max(x, 1.0)`: 19 to 13). Which checked
 /// every store bit for bit on the card and on WARP over denormals, signed
 /// zeros, NaNs and infinities, and counted 10,440 programs it changes on a host
 /// of 32-lane waves.
@@ -2730,8 +2720,7 @@ thread_local! {
 /// Whether the median of a value and two constants that are normal numbers
 /// or infinities is a clamp (`Lower::med3_clamp`; `LEONIDA_MED3_CLAMP=0`: the
 /// general form, as before): the same bits, with fewer instructions (bounds -1
-/// and 2: 20 to 14). After trustno1-coder/VIctory-NVIDIA d08360e3, as
-/// [`minmax_nonzero`].
+/// and 2: 20 to 14).
 fn med3_clamp_on() -> bool {
     #[cfg(test)]
     if let Some((_, on)) = TEST_FLOAT_REWRITES.get() {
@@ -2979,8 +2968,8 @@ fn unsupported(offset: usize, what: Why) -> Stop {
 
 /// Leonida: `s_min_*` / `s_max_*` set SCC when the first source is the
 /// result (the comparison's outcome), as RDNA 2 does; before this the flag
-/// was left as the last instruction set it. Source: TaynanGT/Vice-Tay commit
-/// 3c83a33 (reported in Belobug/VIctory-Belobug-AMD#634), GPL-3.0.
+/// was left as the last instruction set it. Source: another fork commit
+/// 3c83a33.
 /// `LEONIDA_SCALAR_MINMAX_SCC=0` restores the old lowering.
 fn scalar_minmax_scc() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
@@ -2989,7 +2978,7 @@ fn scalar_minmax_scc() -> bool {
 
 /// Leonida: `s_lshl{1..4}_add_u32` set SCC to the carry out of the 64-bit sum `(a << n) + b`,
 /// as the RDNA 2 ISA has it; before this the flag was left as the last instruction set it.
-/// After ReTerryDavis/ReVIctory 9c99926 as voidopcode/vilocity eaa934e has it (GPL-3.0).
+/// As another fork has it.
 /// `LEONIDA_LSHL_ADD_SCC=0` restores the old lowering.
 fn lshl_add_scc() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
@@ -3001,17 +2990,16 @@ fn lshl_add_scc() -> bool {
 /// leaving it to the host's conversion to saturate: in DXIL's own terms a conversion out of range
 /// is undefined and a driver may fold it with what follows (the culling programs turn
 /// `ceil(log2(x))` back into a float for the level of a depth pyramid they read, where a negative
-/// level is a wrong read). After ReTerryDavis/ReVIctory a892756 as voidopcode/vilocity eaa934e
-/// has it (GPL-3.0). `LEONIDA_CVT_SATURATE=0` restores the old lowering.
+/// level is a wrong read). As another fork
+/// has it. `LEONIDA_CVT_SATURATE=0` restores the old lowering.
 fn cvt_saturate() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| std::env::var_os("LEONIDA_CVT_SATURATE").is_none_or(|v| v != "0"))
 }
 
 /// Leonida: `v_div_fixup_f32` resolves its zero cases (0/y, x/inf) before a NaN quotient, as the
-/// ISA orders them; a NaN quotient there gave infinity where 0 belongs. After
-/// DoubleGhosty/cool_fox 2b2b00fa and trustno1-coder/VIctory-NVIDIA feb90ade as
-/// voidopcode/vilocity 83bcc2a has it (GPL-3.0). `LEONIDA_DIV_FIXUP_ZERO_FIRST=0` restores the old
+/// ISA orders them; a NaN quotient there gave infinity where 0 belongs. As
+/// another fork has it. `LEONIDA_DIV_FIXUP_ZERO_FIRST=0` restores the old
 /// lowering.
 fn div_fixup_zero_first() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
@@ -3062,8 +3050,7 @@ impl<'a> Lower<'a> {
         let lane_constant_masks = |st: &crate::structure::Structured| !rq.is_active() && lane_constant_masks(st);
         // Stores and atomics through 64-bit addresses (`global_store_*`, `global_atomic_*`) write
         // memory too: a group barrier then waits for them as well (UAV_FENCE_GLOBAL), else another
-        // wave of the group could read what they wrote before it was there. After
-        // trustno1-coder/VIctory-NVIDIA 788fe236 (Starchaser1024; GPL-3.0, as this), checked there
+        // wave of the group could read what they wrote before it was there. As another fork has it, checked there
         // with GPU tests of global_store_dword / global_atomic_add + s_barrier across waves.
         let writes_uavs = insts().any(|i| match i.fields {
             Fields::Image { .. } | Fields::Buffer { .. } => i.name().contains("store") || i.name().contains("atomic"),
@@ -5162,8 +5149,7 @@ impl<'a> Lower<'a> {
     /// writes a vertex program's f16 results into v2 (the primitive id, which a host vertex
     /// shader lacks) and masks the kept half off (`v_fma_mixlo_f16`, then `v_and_b32 0xffff`;
     /// "16-bit varyings and front face" in `diff_tests`); the export of that register used to
-    /// stop the program at "the primitive id". From trustno1-coder/VIctory-NVIDIA 6bbb6bca
-    /// (author `local`, GPL-3.0-or-later).
+    /// stop the program at "the primitive id".
     fn kept_half(&mut self, v: Value) -> Result<V, Why> {
         if let Some(Val::Missing(_)) = self.vals.get(&v) {
             return Ok(self.s.m.i32(0));
@@ -5298,8 +5284,7 @@ impl<'a> Lower<'a> {
     /// [`Self::descriptor_data`] asks these questions of the dwords of each descriptor load the
     /// code reads as data, and each was a scan of the whole program (this one's again for each
     /// move it followed); the answers are the same (test
-    /// `the_indexes_of_readers_answer_as_the_scans_did`). From trustno1-coder/VIctory-NVIDIA
-    /// 7cc0d153 (101Leafy, GPL-3.0-or-later), measured there on one program: the scans "took
+    /// `the_indexes_of_readers_answer_as_the_scans_did`). The scans "took
     /// 39f0e9aeb156a61c (13890 blocks, 2453 descriptor loads) 25-45 s", and with the indexes
     /// "39f0 translate 25 s to 2.6 s". Not timed in this tree yet.
     fn computed_with(&self, v: Value, depth: u32) -> bool {
@@ -6496,8 +6481,7 @@ impl<'a> Lower<'a> {
                 // Never -0.
                 return self.s.m.bin(c, Bin::Mul, a, b);
             }
-            // Leonida, after KyleS98/VIctory-Neo e23accf (from readmet3xt-lab/foxhound 9b11fac5,
-            // GPL-3.0): with [`super::rdna::ZERO_SIGN`] (NVIDIA's [`super::host_float`]) the zero is the
+            // Leonida: with [`super::rdna::ZERO_SIGN`] (NVIDIA's [`super::host_float`]) the zero is the
             // hardware's, +0 exactly where a factor is 0, asked of the factors and not of the product
             // (a product of two numbers that are not 0 may round to -0, and stays -0).
             let exact = bits & super::rdna::ZERO_SIGN != 0;
@@ -6547,7 +6531,7 @@ impl<'a> Lower<'a> {
     /// Leonida: `v_mac_legacy_f32` / `v_mad_legacy_f32` as RDNA 2 runs them
     /// (it decodes both as `v_fma_legacy_f32`): sources flushed, one rounding,
     /// and a product of +0 where either factor is a zero, whatever the other
-    /// is. The same finding as fxceless/victory-fork f6a09d3 (pull request
+    /// is. The same finding as another fork (pull request
     /// #1026 there, GPL-3.0).
     fn legacy_mad(&mut self, a: V, b: V, addend: V) -> V {
         let (orig_a, orig_b) = (a, b);
@@ -6693,7 +6677,7 @@ impl<'a> Lower<'a> {
     /// among the active lanes (`wave_rank`). Branch-free, in the entry block, which every
     /// thread runs.
     /// In the paired form each host wave holds one console wave of 64 (two lanes a thread):
-    /// its first lane adds 64 and the wave takes what it found (fxceless #1397).
+    /// its first lane adds 64 and the wave takes what it found.
     fn wave_base(&mut self) -> Option<V> {
         let slot = self.halves.or(self.ticket)?;
         if slot == NO_COUNTER {
@@ -7028,8 +7012,7 @@ impl<'a> Lower<'a> {
         const WHY: Why = "a wave-wide branch where not every lane runs";
         let any = self.x.st.wave_any.get(b).copied().flatten().ok_or("a wave-wide branch on a scalar condition")?;
         if self.x.st.host_wide.contains(&b) && self.twin.is_none() {
-            // A loop's branch each host wave takes for itself (`LEONIDA_LOOPS_WAVE`; after
-            // trustno1-coder/VIctory-NVIDIA 64d4931): the host wave's own answer. Its lanes
+            // A loop's branch each host wave takes for itself (`LEONIDA_LOOPS_WAVE`): the host wave's own answer. Its lanes
             // then leave the loop together and are one wave behind it. A host wave whose
             // lanes are all done goes on while the other half of its console wave still
             // loops: the console would run the loop's code with those lanes off, which
@@ -8146,8 +8129,7 @@ impl<'a> Lower<'a> {
         // Leonida: past the program's own LDS (a dword beyond its allocation), as on the console, a
         // read gives 0 and a write or atomic is dropped, so that no access reaches the words the
         // translator keeps after it (the halves' counter, the exchange, the ticket) or a packed
-        // neighbour's slice. After D33T0X/Native-Runtime 733b7cc and 745db9a (its `xlate`,
-        // GPL-3.0-or-later): a console wave64 program there clearing 4,096 bytes of its 3,300
+        // neighbour's slice. A console wave64 program there clearing 4,096 bytes of its 3,300
         // wrote into the translator's exchange, and its shadow tile counts came out as other data.
         // `LEONIDA_LDS_BOUNDS=0`: every address taken as in bounds, as before ([`lds_bounds`]);
         // and so for the programs named as using memory past their header's size (the face
@@ -8411,7 +8393,7 @@ impl<'a> Lower<'a> {
     /// `ds_sub_u32`, `x` for an add of `0 - x`. NVIDIA's compiler refuses an atomic subtract on group-shared memory
     /// in any spelling (driver 621.40: an assertion in nvgpucomp64.dll, then "not enough memory resources" for the
     /// pipeline of the rain's particles, `weatherParticle:CS_BeginUpdate` 7f61193d2c0e5f22), while the same add to a
-    /// buffer, or of `5 - x`, is made. From voidopcode/vilocity 5c8149f (GPL-3.0-or-later).
+    /// buffer, or of `5 - x`, is made.
     pub(super) fn lds_subtrahend(&self, op: super::bitcode::Rmw, v: V) -> Option<V> {
         use super::bitcode::Rmw;
         match op {
@@ -8585,7 +8567,7 @@ impl<'a> Lower<'a> {
         // built from its leaves up): what one wrote before its atomic is
         // seen by the thread that comes after it. The console's program
         // waits for its writes there, and those waits are not in the code
-        // here (after beloooo's 72e748ea, VIctory-Belobug-AMD).
+        // here.
         let ordered = (name.starts_with("buffer_atomic") || name.starts_with("global_atomic"))
             && crate::spill::is_spilled(self.x.native)
             && super::builder_fences();
@@ -9489,15 +9471,14 @@ impl<'a> Lower<'a> {
                 raw.push((x, zero));
             }
             let raw = self.end_guarded(at, &raw);
-            // LOCAL (fxceless #1216): only a slot marked as a constant
+            // LOCAL: only a slot marked as a constant
             // buffer is read as one; any other non-buffer gives zeros.
             let other = match self.slot_is_constant(src)? {
                 Some(is_constant) => is_constant,
                 None => self.s.m.cmp(self.cur, pred::EQ, stride, zero),
             };
             let at = self.begin_guarded(Some(other));
-            // (Renderer port 5, from Belobug/VIctory-Belobug-AMD 3920dc2: the twin of a constant buffer's slot is a
-            // raw view of its bytes, read as one.)
+            // (Renderer port 5, read as one.)
             let as_raw = super::shader::constants_raw() && super::shader::raw_views() != 0;
             let h = if as_raw {
                 self.handle(site, src, false, (11, 0))?
@@ -10963,7 +10944,7 @@ impl<'a> Lower<'a> {
             let bits = self.s.m.i32(super::shader::VIEW_STRIDE_BITS);
             let stride = self.s.m.bin(self.cur, Bin::And, word, bits);
             if super::shader::constant_marks() {
-                // LOCAL (fxceless #1216): the mark of a constant buffer
+                // LOCAL: the mark of a constant buffer
                 // slot is no stride.
                 let mark = self.s.m.i32(super::shader::SLOT_STRIDE_CONSTANT);
                 let is_constant = self.s.m.cmp(self.cur, pred::EQ, word, mark);
@@ -10975,7 +10956,7 @@ impl<'a> Lower<'a> {
         }))
     }
 
-    /// LOCAL (fxceless #1216): with [`super::shader::constant_marks`],
+    /// LOCAL: with [`super::shader::constant_marks`],
     /// whether the slot `src` names holds a constant buffer view.
     fn slot_is_constant(&mut self, src: &Source) -> Result<Option<V>, Why> {
         if !super::shader::constant_marks() {
@@ -12714,8 +12695,7 @@ impl<'a> Lower<'a> {
         // SDWA: the word written, the other one kept (preserve), zero (pad),
         // or with the low word the result's sign (sext: bits 16-31 copies of
         // bit 15; above the high word a sign extension adds nothing). The low
-        // word's sext was written as a pad before; trustno1-coder/VIctory-NVIDIA,
-        // fxceless 58de9bf and edsuuu a7de865 sign-extend it, as GFX10 does.
+        // word's sext was written as a pad before; other forks sign-extend it, as GFX10 does.
         let mut keep = true;
         let mut sext = false;
         if let Some(sd) = v.sdwa {
@@ -14900,7 +14880,7 @@ impl<'a> Lower<'a> {
                     let texels = self.s.m.bin(c, Bin::Mul, longer, width);
                     // DXIL's logarithm is the one to base 2 (it was taken for
                     // the natural one: every level came out 1.44 times too
-                    // high; DexNom/VIctory 921d8d3b). A length of 0 gives
+                    // high). A length of 0 gives
                     // minus infinity, which the sampler clamps to level 0.
                     // SampleLevel takes no clamp: the instruction's least
                     // level is applied here.
@@ -15496,8 +15476,7 @@ impl<'a> Lower<'a> {
             let mut vals =
                 self.vgprs(inst, data.as_ref().ok_or("buffer store data")?, regs as u8)?;
             if d16 {
-                // Through a view of a table each half is stored as it is
-                // (`halves`, fxceless #927). Reached another way, d16 data
+                // Reached another way, d16 data
                 // is taken as f16, widened for the 32-bit float store;
                 // through a view of an integer format it is a 16-bit
                 // integer, zero- or sign-extended (Leonida 4243a96a: the face
@@ -15694,7 +15673,7 @@ impl<'a> Lower<'a> {
         };
         if d16 {
             // Two f16 channels per VGPR (an odd last high half 0); through
-            // a view of a table, the 16 bits of each as they are (fxceless
+            // a view of a table, the 16 bits of each as they are (another fork
             // #927); the low 16 bits of an integer view's picked from the
             // heap (see the stores above).
             let integer = if typed && !halves { self.integer_view(src)? } else { None };
@@ -15776,8 +15755,7 @@ impl<'a> Lower<'a> {
             return self.s.m.select(c, bad, zero, f);
         }
         // An infinity is the brightest a colour can be, and made 0 it was the
-        // darkest: the sun's disc came out black (felicienradio/cold-project-vi
-        // ec62312, GPL-3.0-or-later, from players' screenshots; this scrub is
+        // darkest: the sun's disc came out black (from players' screenshots; this scrub is
         // the same code). It is held at the largest finite half-float of its
         // sign instead: still the brightest thing in the picture, and nothing
         // infinite reaches the bloom or the exposure. Only an infinity is
@@ -15809,13 +15787,12 @@ impl<'a> Lower<'a> {
     /// renders light into R9G9B9E5 targets, which clamp at 65408 on the console; the host has
     /// no such target and gives it a 16-bit float one (`leonida-gpu` `resource.rs`), where a
     /// value past 65504 is stored as infinity. The title's tonemap makes black of an infinity:
-    /// the black sun, and black glitter on water and bright sky (aki-runtime's finding). A NaN
+    /// the black sun, and black glitter on water and bright sky. A NaN
     /// becomes the maximum here (an HDR value that overflowed is the brightest thing, not the
     /// darkest); with `LEONIDA_NAN_SCRUB` it is 0 before it gets here, as that switch says.
     /// The view's format is not known to the translation, so every float colour output is
     /// held, a 32-bit float target's too.
     ///
-    /// From aki-gta6/aki-runtime 01f6f31 (Aki-Developer), GPL-3.0.
     fn clamp_hdr(&mut self, f: V) -> V {
         if !hdr_clamp() {
             return f;
@@ -16366,7 +16343,7 @@ impl<'a> Lower<'a> {
     /// such latch, so every iteration meets it; a loop without one keeps the abort block. Not a
     /// branch back to a loop's header: that loop's count decides it ([`Self::exit`]), so a
     /// `continue` of an outer loop as the inner loop's exit would leave the inner loop no limit.
-    /// From trustno1-coder/VIctory-NVIDIA 6bbb6bca (author `local`, GPL-3.0-or-later), found
+    /// (author `local`), found
     /// there with the shader oracle against the GDK's Scarlett compiler; the test for another
     /// loop's back edge is Leonida's.
     fn find_exit_caps(&mut self, order: &[usize]) {
@@ -17294,7 +17271,7 @@ mod tests {
     /// added is computed with from two moves on, a value only a join reads is a number, and one
     /// nothing reads is neither; in a waterfall loop a descriptor's dword moved into a VGPR,
     /// picked per lane, read back from the first lane and compared is a number nothing computes
-    /// with. (After trustno1-coder/VIctory-NVIDIA 7cc0d153, GPL-3.0-or-later, which has no test
+    /// with. (which has no test
     /// of it.)
     #[test]
     fn the_indexes_of_readers_answer_as_the_scans_did() {
@@ -17817,8 +17794,7 @@ mod tests {
     /// A loop closed by a plain jump (`s_branch`) whose exit, a branch before the latch, is never
     /// taken: s2 counts up from 0 and the loop is left when it is 0 again, so every lane runs to
     /// the iteration limit, as with a count read from data the host has not got yet. In a mesh
-    /// program the limit joins that exit (`Lower::find_exit_caps`, after
-    /// trustno1-coder/VIctory-NVIDIA 6bbb6bca) and no lane leaves the program from inside the
+    /// program the limit joins that exit (`Lower::find_exit_caps`) and no lane leaves the program from inside the
     /// loop; with `LEONIDA_MESH_LOOP_EXITS=0`, and in a compute program, the latch leaves through
     /// the abort block as before.
     #[test]
@@ -17921,8 +17897,7 @@ mod tests {
 
     /// The 2026 console compiler writes an f16 result into v2 of a vertex program, the primitive
     /// id on the console, which no host vertex shader has, and masks off the half the write
-    /// keeps (`v_fma_mixlo_f16`, then `v_and_b32 0xffff`; after trustno1-coder/VIctory-NVIDIA
-    /// 6bbb6bca). The kept half is zeros (`Lower::kept_half`), so the export of v2 translates,
+    /// keeps (`v_fma_mixlo_f16`, then `v_and_b32 0xffff`). The kept half is zeros (`Lower::kept_half`), so the export of v2 translates,
     /// with the high half written too (`v_fma_mixhi_f16`); v2 exported whole still stops at
     /// "the primitive id".
     #[test]

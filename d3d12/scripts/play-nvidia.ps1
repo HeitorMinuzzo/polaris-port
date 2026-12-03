@@ -54,20 +54,19 @@
 #                  pipelines earlier runs drew with are made before the title starts (minutes the first time
 #                  and after a change of the layer, seconds otherwise), so that the world does not come up
 #                  half drawn or stall while they are made.
-# -PrecompileAll   every pipeline the title has created in earlier runs, not only those drawn with (as foxhound's
-#                  launcher): fewer stalls in new places; an hour or more and gigabytes the first time.
-# -Log             the layer's log goes to a file in %LOCALAPPDATA%\Leonida\logs instead of this window
+# -PrecompileAll   every pipeline the title has created in earlier runs, not only those drawn with: fewer stalls in new places; an hour or more and gigabytes the first time.
+#                  -Log             the layer's log goes to a file in %LOCALAPPDATA%\Leonida\logs instead of this window
 # -Capture         F9 in the game saves that frame and the pictures it drew, in %LOCALAPPDATA%\Leonida\captures
 # -WindowsBarMB    maximum MiB of title memory windows in CPU-mapped VRAM, which needs resizable BAR (by default
-#                  3072 on PCs with under 48 GB of RAM, unless the card has under 6 GB, else 0; -WindowsBarMB 0 turns it off).
-# -More            other settings: -More @{LEONIDA_PANEL='1'}
+# 3072 on PCs with under 48 GB of RAM, unless the card has under 6 GB, else 0; -WindowsBarMB 0 turns it off).
+#                  -More            other settings: -More @{LEONIDA_PANEL='1'}
 # -PcGlyphs        a folder of your own pictures for the keyboard-and-mouse button prompts (docs/prompt_glyphs.md)
-#                  instead of the built-in key caps
-# -DryRun          prints the settings this start would run with (after the F1 menu's saved ones) and stops: nothing
-#                  is built or started
-# -PrecompileOnly  builds if needed and precompiles the shaders and pipelines with this start's settings, then stops
-#                  without starting the game (the next start finds them in the cache)
-# Run it from a normal window, not as administrator: the driver then keeps its shader cache elsewhere.
+# instead of the built-in key caps
+#                  -DryRun          prints the settings this start would run with (after the F1 menu's saved ones) and stops: nothing
+# is built or started
+#                  -PrecompileOnly  builds if needed and precompiles the shaders and pipelines with this start's settings, then stops
+# without starting the game (the next start finds them in the cache)
+#                  Run it from a normal window, not as administrator: the driver then keeps its shader cache elsewhere.
 param(
     [Parameter(Mandatory)][string]$Exe,
     [switch]$NoSmoothMotion,
@@ -239,7 +238,7 @@ $settings = @{
     # runs of one build, these 11 against all 33 (run d39): the frames alike, the named programs' card time 2.31 ms a
     # frame against 1.98 (CS_ProjDecalResolve_Vectorized c4183d3cbee28e8e 0.46 against 0.07); no removed device; and a
     # recorded tour each way (runs d37, d38) with nothing broken in either.
-    # And the decal heap's relocations with the five programs that move its blocks (voidopcode/vilocity add4873):
+    # And the decal heap's relocations with the five programs that move its blocks:
     # CS_DefragHeap_ComputeRelocations 02384a60fda6f2d0, dropped every frame before (two console waves that meet only
     # at barriers each passes once), and CS_RelocateVfxStartIndexLocation 339d476c267c03c7, its Alt 39998898c90889b2,
     # CS_DefragHeap_Defrag c042a10ed3428758, _RelocateAllocations c85cb6bc1cd8e2ad and _PostDefrag c80d02ddc38ef279,
@@ -248,8 +247,7 @@ $settings = @{
     # And two particle programs dropped in every run since the first (5e3dd99e0f067aee, 57f1b81de55c2842: one console
     # wave whose lane branches hold LDS reads and writes, which no other form takes): the paired form takes them since
     # it lowers ds_write2st64_b32 and the atomics with the old value back (60 and 71 branches taken wave-wide).
-    # And the other three model emitters of the same kind (particles from a character's body; voidopcode/vilocity
-    # 324fe01 and 4244b51, issue 17, GPL-3.0): GpuParticleEmit CS_Emit_Dynamic_Model_Skinned ae0deeafe219c15c,
+    # And the other three model emitters of the same kind (particles from a character's body; issue 17): GpuParticleEmit CS_Emit_Dynamic_Model_Skinned ae0deeafe219c15c,
     # _AttachMesh 407eca669212d400 and CS_Emit_Dynamic_Model 18d957e62926ed3e. Translated alone here (leonida
     # translate --warm, a host of 32-lane waves) none of the three translates as it is (an LDS read and write in one
     # lane-branch region of a 64-thread group) and all three do paired (41 and 69 branches taken wave-wide).
@@ -310,8 +308,7 @@ $settings = @{
     # (Jason's house, guard on and off by turns of 3 s in one run, rf2-rab1/rab2, 2026-11-28). It only ran since the
     # guard follows the indirect dispatch the title uses for that program (draw.rs).
     LEONIDA_REFLECT_MOST = '0.5'
-    # Leonida: the light of glass, particles and the dust in a room's air no more than 4 times the light around
-    # (ambient.rs, after CS_SpatialFilterAlpha; KyleS98/VIctory-Neo a6e85c6). Without rays the title's volume for it
+    # Leonida: the light of glass, particles and the dust in a room's air no more than 4 times the light around (ambient.rs, after CS_SpatialFilterAlpha). Without rays the title's volume for it
     # holds the open sky everywhere: white specks all over every room. Inside Jason's house, on and off by turns of 3 s
     # while standing (run lv1-live, 2026-11-28): specks everywhere without it, none with it, nothing else changed; on
     # the balcony the same either way (al1-aab1..3).
@@ -354,8 +351,7 @@ $settings = @{
     # 227 frames, none with a one-frame dip or spike, lighting as before (run x34).
     LEONIDA_FILL_TITLE = '1'
     # Leonida: what shaders write into host copies of memory the title asked for write-combined (1 MiB and more) is
-    # not copied back into title memory: the title does not read such memory on the CPU (after trustno1-coder/
-    # VIctory-NVIDIA 50c15a1 and 2f81d0c, GPL-3.0). Standing at the save, A/B of 20 s phases, three of each of 8
+    # not copied back into title memory: the title does not read such memory on the CPU. Standing at the save, A/B of 20 s phases, three of each of 8
     # combinations (2026-11-27): median 91.0 -> 80.2-82.5 ms a frame; pieces landed a frame 1,416 -> 341, their
     # pages with a new byte 41 -> 6.6 MB, "copying back" 30-40 -> 10-12 ms. The standard moves captured with it on:
     # 338 frames, one with a one-frame dip or spike, the picture as before (run x36).
@@ -365,8 +361,7 @@ $settings = @{
     # own mapping calls. -More @{LEONIDA_MEMORY_MAP='1'} has the line again.
     LEONIDA_MEMORY_MAP = '0'
     # Leonida: the title's physical pages come in sections of 16 MiB, not one section for each allocation of
-    # gigabytes: unmapping and mapping a page of a small section is far cheaper for Windows (after Trex/Dolores
-    # e5e7120 and El1xr's section_mb.rs, GPL-3.0, which measured the unmap at 99-182 -> 3-11 us). Walking and turning
+    # gigabytes: unmapping and mapping a page of a small section is far cheaper for Windows (which measured the unmap at 99-182 -> 3-11 us). Walking and turning
     # from one save, 4 minutes each (2026-11-28, RTX 4060 Ti): mean 111.6 -> 94.4 ms a frame, median 105.1 -> 91.7,
     # p90 139.3 -> 113.9; title memory held for mapping changes 43.2 -> 8.9 ms a frame, the mapping thread 46.2 ->
     # 20.7. Sections of 2 MiB measured the same (91.7, 91.8, 111.4). '0' in -More: one section, as before.
@@ -465,7 +460,7 @@ if ($HardwareRT) {
     # run with every ray a miss they made rooms white or black and took the card 33-50 ms a frame (about 10 without).
     # The screen-probe and visibility traces keep running: skipping those too left their outputs as garbage.
     $settings.LEONIDA_BVH_MISS = '1'
-    # Leonida: the resolve and ray-activation passes run again (every ray a miss), as klbf-lab 64ff6a0 found: with
+    # Leonida: the resolve and ray-activation passes run again (every ray a miss), as another fork found: with
     # them skipped, foliage in shade, blinds and the deck at the save showed magenta blocks and stair-stepped bars.
     # Series X 1440p, the standard moves: magenta 0.00 per mille in 316 frames (bars in every turn before), frames
     # 60-91 ms, brightness as before (2026-11-27). LEONIDA_SKIP_RT_RESOLVE=1 skips them as before (rt_off_hashes.txt).
@@ -477,8 +472,7 @@ if ($HardwareRT) {
 # (docs/findings.md), but that form puts 115 group barriers in its outer loop (an exchange between the two host
 # waves of each console wave at every branch on EXEC): one indirect dispatch of it took 76-80 ms of an RTX 4060 Ti's
 # frame, the next heaviest command 3 ms (GPU timing run, 2026-11-27; frames 180-260 ms against about 95 without it).
-# Its dispatches were dropped for that. With the paired-lane form (emit/paired.rs, after Vice-Tay 5e588e8: a host
-# thread runs two console lanes, so the halves never exchange) it has 5 group barriers, none in a loop, and is no
+# Its dispatches were dropped for that. With the paired-lane form (emit/paired.rs, so the halves never exchange) it has 5 group barriers, none in a loop, and is no
 # longer among the 40 costliest commands of the timing run (under 0.3 ms a frame), so it runs again.
 # It was then dropped again until its picture was right: a dark band with a hard horizontal edge and blocky fringes
 # near water (2026-11-27). Dropped, the water is a dark opaque sheet seen from above and, under it, the scene's
@@ -499,7 +493,7 @@ if ($env:LEONIDA_WATER_TRANSMISSION -eq '0') {
 # 2889c21328c69e58 and 888af37a584acf98 were counted with that family from cef91163b on because they trip on the same
 # thing (findings.md), but by the entry points in their containers they are CS_GenerateShadowMasks_SampleHairScreenSpace
 # and CS_GenerateShadowMasksHairOnly_SampleHairScreenSpace: the sun's shadow mask where hair is sampled on screen.
-# Dropped, what they would have written keeps an old mask (edsuuu/VI-BR-PORT b120167 saw that as blocky, lit hair
+# Dropped, what they would have written keeps an old mask (lit hair
 # with another program of that pass out). They run; LEONIDA_HAIR_SHADOW_MASKS=0 in the window's environment drops
 # them as before.
 if ($env:LEONIDA_HAIR_SHADOW_MASKS -eq '0') {
@@ -517,7 +511,7 @@ if ($skip) {
 # Waterside save, camera turns recorded (2026-11-28): with it, smears at the end of every turn (framescan) and
 # blocky streaks on trees (runs mb, hz1); without it, mbo1/mbo2, no smear in any turn and no stale blocks. Leaving
 # out a later pass instead pastes stale tiles (PS_MotionBlurLowRes) or keeps old movement (ProcessNeighborhood).
-# As voidopcode/vilocity a0aa988 (GPL-3.0) found: clean in 670 frames.
+# As another fork found: clean in 670 frames.
 if (-not $MotionBlur) {
     $mb = '51e19585b4753814,aaabcd7a8ec90db8,9f3ecb8d133084bf,2a00e6082220d9a5'
     $settings.LEONIDA_SKIP_PIPELINES = if ($settings.LEONIDA_SKIP_PIPELINES) { "$($settings.LEONIDA_SKIP_PIPELINES),$mb" } else { $mb }
@@ -692,7 +686,7 @@ if ($settings.LEONIDA_FSR_FRAMEGEN -eq '1') {
             $settings.Remove('LEONIDA_FRAME_GEN')
         }
         # Generation's own buffers take 1.5 to 2 GB of the card, which the layer otherwise fills with textures: they
-        # are left a fifth of its budget (VIctory-NVIDIA's play.rs does the same for it), unless a share is set.
+        # are left a fifth of its budget, unless a share is set.
         if (-not $settings.LEONIDA_TEXTURE_ROOM_PERCENT) { $settings.LEONIDA_TEXTURE_ROOM_PERCENT = '80' }
     }
 }
@@ -808,8 +802,7 @@ if ((Test-Path $glyphTool) -and $python) {
 # The title's own graphics settings (storage\settings\settings.xml in the data folder). It writes the file with its
 # console defaults whenever it exits by itself: ray-traced dynamic shadows on, two samples of screen-space
 # occlusion, motion blur, full detail and grass distances. -More @{LEONIDA_TITLE_GRAPHICS='performance'} writes the
-# lighter set aki-runtime uses (Aki-Developer, Apply-LowVramSettings.ps1 and docs/session-2026-11-26.md of
-# aki-gta6/aki-runtime: on its Series S profile the card's wait went from 50-69 ms to about 10) and keeps the first
+# lighter set another fork uses and keeps the first
 # file beside it as settings.xml.original. Off by default: on the Series X profile here it changed nothing that
 # could be measured at the save (three minutes of the idle camera each, 2026-11-27: 92.5 ms a frame and 6,353
 # draws with the console's settings, 90.9-101.7 ms and 6,636-7,079 draws with the lighter set) and 338-350 draws a
@@ -909,7 +902,7 @@ if (-not $NoPrecompile) {
         $pipelineDir = if ($cacheRoot) { Join-Path $cacheRoot 'pipelines' } else { $null }
         $dxNoted = if ($pipelineDir) { Join-Path $pipelineDir 'driver-cache-files.txt' } else { $null }
         # Leonida: -PrecompileAll makes every pipeline the title has created in any earlier run
-        # (known-pipelines.bin), as foxhound's launcher does, not only those drawn with: places and effects not yet
+        # (known-pipelines.bin), as another fork's does, not only those drawn with: places and effects not yet
         # drawn in then find theirs in the driver's cache instead of compiling while the game waits. Those never drawn
         # with go into the driver's cache only, not the pipeline library (warm.rs). Some 88,000 against 4,000: an hour
         # or more the first time, and more than the driver's default 4 GB cache (the warning below).

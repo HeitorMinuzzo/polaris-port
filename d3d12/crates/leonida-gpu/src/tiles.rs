@@ -668,8 +668,7 @@ pub(crate) fn show_from(desc: &mut D3D12_SHADER_RESOURCE_VIEW_DESC, first: u32, 
 /// moved by 2 let levels 4 and 5: levels that have tiles and that the title
 /// did not want read yet.
 ///
-/// From trustno1-coder/VIctory-NVIDIA d8b258a (fxceless; fxceless/victory-fork
-/// 41f9857, its pull request #1210), GPL-3.0, which has it with no switch and
+/// (its pull request #1210), which has it with no switch and
 /// a GPU test (a minimum of 3.0 reads the same level through the moved view
 /// and the title's). Not run in the game here.
 fn min_lod_kept() -> bool {

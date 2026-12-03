@@ -519,8 +519,6 @@ fn stores(program: &leonida_shader::NativeProgram) -> bool {
 
 /// Whether a console program has an image store or atomic (it writes a
 /// texture through unordered access), or code that does not decode.
-/// After felicienradio/cold-project-vi 1141d35 (vitutu, from
-/// ZigZagBoi1/ScarlettPort; GPL-3.0-or-later).
 #[cfg(windows)]
 fn image_stores(program: &leonida_shader::NativeProgram) -> bool {
     use leonida_shader::gfx10::{Encoding, decode};
@@ -786,7 +784,7 @@ pub(crate) fn host_pipeline<'a>(this: This) -> Option<&'a host::HostPipeline> {
     make::ready(&pipeline(this).host)
 }
 
-/// LOCAL (fxceless a35c557393): as [`host_pipeline`], for a draw into views
+/// LOCAL: as [`host_pipeline`], for a draw into views
 /// of the formats `bound`: if one has another format than the pipeline
 /// declares for its slot, the host pipeline made for the bound formats.
 #[cfg(windows)]
@@ -895,7 +893,7 @@ fn parse_skip_hashes(value: &str) -> Vec<String> {
 }
 
 /// `LEONIDA_SKIP_FILE=<file>[;<file>...]`: more hashes to leave out, from files of the form of
-/// bymsec/victory-rx580's `rx580/skip` groups (GPL-3.0, as this): one 16-digit hash or more per line, `#` comments.
+/// another fork's `rx580/skip` groups: one 16-digit hash or more per line, `#` comments.
 /// A `%<n>` line (2 to 15) there makes the hashes after it run one frame in `n`; read once at the start here, so
 /// those run every frame (counted in the log), and `%0` or `%1` makes the next ones left out again.
 #[cfg(all(windows, feature = "diagnostics"))]
@@ -1027,7 +1025,7 @@ fn skip_tried(p: &Pipeline) -> bool {
 /// shaders never change, so the pipeline keeps its answer: one byte read.
 /// `LEONIDA_SKIP_KEPT=0`: looked up each time, as before.
 ///
-/// From aki-gta6/aki-runtime f8cdc2d (Aki-Developer), GPL-3.0 (there the
+/// (there the
 /// list can change while the title runs, and the answer is kept by the
 /// list's count of changes).
 #[cfg(all(windows, feature = "diagnostics"))]

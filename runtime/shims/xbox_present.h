@@ -9,7 +9,7 @@
 // Microsoft documentation gives most of the slots and the x64 layouts (docs/d3d12_xs_surface.md 7.1):
 //   - ebiten (Apache-2.0) mirrors the GDK structs in Go: D3D12XBOX_PRESENT_PLANE_PARAMETERS is 0x48 bytes on x64,
 //     D3D12XBOX_PRESENT_PARAMETERS 0x20 bytes, and D3D12XBOX_FRAME_PIPELINE_TOKEN is uint64.
-//   - XCL (GPL-2.0-only, facts only) measured the frame calls on device slots 78-81 and PresentX on queue slot 30
+//   - Another runtime (facts only) measured the frame calls on device slots 78-81 and PresentX on queue slot 30
 //     (older runtime layout: XDefiant, Minecraft, Fortnite) or 32 (newer: Unicorn Overlord).
 // WHAT IS OURS: the constant values, the HRESULT choices and the ScaleFilter/plane-flag values; the real enum
 // values are still unmeasured. The SuspendX/ResumeX slots are not in any public source.
@@ -47,7 +47,7 @@ inline constexpr std::uint32_t xbox_frame_interval_60hz_us = 16667;
 inline constexpr std::uint32_t xbox_frame_interval_120hz_us = 8333;
 
 // D3D12XBOX_PRESENT_PLANE_PARAMETERS. The names and the x64 layout are confirmed by the public ebiten Go binding
-// (Apache-2.0, internal/graphicsdriver/directx/d3d12_windows.go, _D3D12XBOX_PRESENT_PLANE_PARAMETERS) and by XCL's
+// (Apache-2.0, internal/graphicsdriver/directx/d3d12_windows.go, _D3D12XBOX_PRESENT_PLANE_PARAMETERS) and
 // reads of the first three fields: 0x48 bytes, Token @0x00, ResourceCount @0x08, ppResources @0x10, pSrcViewRects
 // @0x18, pDestPlacementBase @0x20, ColorSpace @0x28, ScaleFilter @0x2C, ExtendedDescCount @0x30, pExtendedDescs
 // @0x38, Flags @0x40. The enum values and flag bits remain unmeasured; the values below are placeholders that make
@@ -72,7 +72,7 @@ inline constexpr UINT xbox_plane_flag_overlay = 1;
 inline constexpr UINT xbox_plane_flag_straight_alpha = 2;  // plane 1's colour is not premultiplied by its alpha
 
 struct XboxPresentPlaneParameters {
-    // Field order, types and x64 offsets: the public ebiten binding above; XCL reads Token, ResourceCount and
+    // Field order, types and x64 offsets: the public ebiten binding above; another runtime reads Token, ResourceCount and
     // ppResources at the same offsets. This is the console's layout on x64.
     std::uint64_t Token;                  // from WaitFrameEventX; 64-bit storage confirmed, 0 = ..._NULL
     UINT ResourceCount;                   // 1 in the samples
@@ -117,7 +117,7 @@ public:
     // Blocks for the next origin and while the latency is used up. HRESULT_FROM_WIN32(WAIT_TIMEOUT) after `timeout_ms`
     // (INFINITE waits for ever); `*token` is untouched then. E_INVALIDARG for a null token pointer or another event;
     // HRESULT_FROM_WIN32(ERROR_INVALID_STATE) when nothing is registered (not yet, or since SuspendX).
-    // XCL's public implementation returns S_FALSE on a finite timeout and writes the token on timeout only with
+    // Another runtime's public implementation returns S_FALSE on a finite timeout and writes the token on timeout only with
     // flag 2, and E_INVALIDARG when the event is not scheduled; the WAIT_TIMEOUT and ERROR_INVALID_STATE here are
     // this layer's choices and known divergences (docs/d3d12_xs_surface.md 7.1).
     HRESULT WaitFrameEventX(UINT event, DWORD timeout_ms, UINT flags, std::uint64_t* token);

@@ -290,8 +290,7 @@ struct Views {
     /// vectors looked through: with `LEONIDA_SECTION_MB` an allocation of the
     /// title's is thousands of sections, and [`beside`] and [`beside_page`]
     /// look one up for every landing and every store of the title's that is
-    /// made beside the guards; after Fayberr's fork fa064482 and
-    /// LooperSalty's ee8b92e, GPL-3.0, which changed the same with their
+    /// made beside the guards; which changed the same with their
     /// small sections.)
     sections: BTreeMap<usize, (u64, bool)>,
     /// Our own view of a whole section, by its handle (0: the host gave

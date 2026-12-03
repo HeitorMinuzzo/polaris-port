@@ -124,8 +124,7 @@ const BEHIND_PLACED: &str = "a copy at its place in a list writes what it reads,
 /// submissions either way, and the frame-rate line says so ("submissions with steps done on the card and a
 /// copy at its place the CPU still needed"): if the line never appears the switch has nothing to do.
 ///
-/// From TaynanGT/Vice-Tay df01b38b1 ("Read a fill behind a placed copy from the copy's source", author Petr
-/// Seifert, as committed there by TaynanGT, 2026-11-27; GPL-3.0-or-later): its `remaining_cpu_reader`, the half
+/// Its `remaining_cpu_reader`, the half
 /// that waits. Measured there on an RTX 5080 (docs/rtx5080-16gb.md at 7706eb985): 0.30 submissions a frame
 /// refused and waited in the opening cutscene where none had been, about 0.7 in play, 5 to 10 ms of the
 /// submitting thread a frame. The other half, which has such a fill read the copy's source on the card and
@@ -664,8 +663,8 @@ fn fill_tos(to: Option<FillTo>) -> Option<Vec<To>> {
 /// piece. The bytes that arrive are the same; a level with a read that is
 /// not whole dwords at a dword's place is copied as before.
 ///
-/// The technique is the masked pass of felicienradio/cold-project-vi aff5fb2
-/// (GextFRDD, GPL-3.0-or-later): many small ranges of a copy in the card's
+/// The technique is the masked pass of another fork:
+/// many small ranges of a copy in the card's
 /// memory go as entries of one dispatch through upload memory, not as a copy
 /// each. There it carried the title's 106,000 changed runs a frame under
 /// flights' writes and took an 85 ms settle out of the frame (4.1-4.3 ->

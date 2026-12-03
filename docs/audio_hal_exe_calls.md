@@ -56,8 +56,7 @@ with a result queue, connected once and torn down once. How `chad.dll`'s handle 
 `chad.dll` ones.
 The `xapu.dll` signatures, structure layouts, command kinds, option bits and error codes come from Marvisak/VIctory
 (<https://github.com/Marvisak/VIctory>, GPL-3.0-or-later, `crates/victory-hle/src/modules/apu.rs` at commit `ffe310e`),
-which runs the retail executable through these calls. Only the facts are used (see
-[related_projects.md](related_projects.md)); the top of `xapu_queue.cpp` lists them. They agree with the shapes above:
+which runs the retail executable through these calls. Only the facts are used; the top of `xapu_queue.cpp` lists them. They agree with the shapes above:
 
 | Shape measured here | What the layout says |
 |---|---|

@@ -70,8 +70,7 @@ const FILE: &str = "static-samplers.txt";
 /// The file's first line, before the list's own name.
 const HEAD: &str = "leonida static samplers 1 ";
 /// Samplers listed, at most. The driver's table held 2,032 on an RTX 4070
-/// SUPER (trustno1-coder/VIctory-NVIDIA 7fa0e95: the next removes the
-/// device); half of it is left to everything else.
+/// SUPER; half of it is left to everything else.
 const MOST: usize = 1000;
 
 /// A static sampler as the driver tells them apart: its description

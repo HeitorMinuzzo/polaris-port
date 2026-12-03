@@ -203,7 +203,7 @@ static HURRIED: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
 ///
 /// That thread (`crate::queue::behind`, above normal) stands when nothing in
 /// the line is free to run, and what it stands at is mostly a list of ours not
-/// translated yet, or a value that one of them writes: in VIctory-lap's
+/// translated yet, or a value that one of them writes:
 /// timeline n6 its stands ended with a list of ours closed for 1.5 of 2.25 ms
 /// a frame on a quiet PC, 7.9 of 9.4 on a busy one. The threads that translate
 /// run at normal priority, in line for a processor with the title's threads,
@@ -214,7 +214,6 @@ static HURRIED: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
 /// the frame 1.4 ms longer there (they take the title's processors all the
 /// time); this raises the ones waited for, while they are.
 ///
-/// Ported from ReZOnGithub/VIctory-lap ac97e48 (GPL-3.0-or-later, as this).
 /// Measured there in A/B run ab_g21, a PC busy with other work (frames 39 to
 /// 45 ms, resid sd 1.2): frame median -0.68 +-0.42 ms, mean -0.61 +-0.45; the
 /// preparing thread stood at value waits 1.90 ms a frame against 3.43, at
@@ -588,7 +587,6 @@ const EXTERNAL: u64 = after(18);
 
 /// Writes down work of ours at this place of a title list's stream
 /// ([`super::external`]); gives it back if the list is not written down.
-/// (After trustno1-coder/VIctory-NVIDIA's `put_external`.)
 pub(super) fn put_external(this: This, work: super::External) -> Result<(), super::External> {
     if !wanted() || !on() {
         return Err(work);

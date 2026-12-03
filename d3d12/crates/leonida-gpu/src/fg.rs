@@ -18,8 +18,7 @@
 //!   interface. On Series X the title presents one plane with its interface drawn into it; just before the draw
 //!   that lays the interface on, the plane is copied into a texture of ours, and the present after the list's
 //!   submission tags that copy `kBufferTypeHUDLessColor`, so that the interface no longer ghosts and smears in
-//!   the generated frames ("The picture without the interface" below). Ported from trustno1-coder/VIctory-NVIDIA
-//!   (GPL-3.0-or-later; its `streamline.rs`: `INTERFACE_COMPOSITE`, `before_target_draw`, `hudless_for`).
+//!   the generated frames ("The picture without the interface" below). `INTERFACE_COMPOSITE`, `before_target_draw`, `hudless_for`).
 //! - With `LEONIDA_FG_MARKERS=1`, Reflex's frames at the title's own events ([`frame_begins`],
 //!   [`title_submits`], [`title_presents`]): its sleep where the title begins a frame, not after
 //!   our present on the submitting thread (see "Reflex frames" below).
@@ -1243,8 +1242,7 @@ pub(crate) fn active() -> bool {
 // - [`hudless_submitted`], from `crate::host` when that list is submitted.
 // - [`present_start`]: the first copy of the presented texture submitted since its last present is
 //   tagged, valid until the present, in the state it is always in (a copy's destination).
-// While frame generation is off nothing is looked at, copied or made: the draws ask one atomic. Ported
-// from trustno1-coder/VIctory-NVIDIA (GPL-3.0-or-later): its `streamline.rs` `INTERFACE_COMPOSITE`,
+// While frame generation is off nothing is looked at, copied or made: the draws ask one atomic. Its `streamline.rs` `INTERFACE_COMPOSITE`,
 // `before_target_draw`, `hudless_texture`, `hudless_submitted`, `hudless_for` and the bookkeeping
 // `HUD_PENDING` / `HUD_SUBMITTED`; its `draw.rs` `before_shown_target`.
 

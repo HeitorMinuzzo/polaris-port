@@ -2,7 +2,7 @@
 //! code raises STATUS_ILLEGAL_INSTRUCTION on them (the title zeroes memory with a `clzero` loop at
 //! its first frames), and the vectored handler steps over them here.
 //!
-//! Ported from XCL (github.com/ivall/xcl, GPL-2.0-only): `insn.rs` (decoder, as
+//! `insn.rs` (decoder, as
 //! `console_insn_decode.rs`, unchanged) and `eh.rs` `emulate_console_only`.
 
 #[path = "console_insn_decode.rs"]
@@ -664,8 +664,7 @@ mod tests {
     /// readable nor writable, and asking does not overflow: inside the
     /// exception handler an overflow panic takes the process down, and a
     /// wrapped end let the range check pass. A `clzero` with RAX at the top
-    /// is left to fault as it would. After ahmetbagci's fix in
-    /// TaynanGT/Vice-Tay (c2f2b5b).
+    /// is left to fault as it would.
     #[test]
     fn ranges_past_the_top_of_the_address_space_do_not_overflow() {
         assert!(!readable(usize::MAX - 4, 16));

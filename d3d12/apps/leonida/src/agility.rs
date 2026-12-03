@@ -18,7 +18,7 @@
 //! loaded, so build.rs delay-loads it: imported the usual way it is loaded
 //! before `main`, and the value set here would come too late.
 //!
-//! Ported from trustno1-coder/VIctory-NVIDIA (GPL-3.0-or-later: `main.rs`,
+//! `main.rs`,
 //! `build.rs` and `scripts/get-d3d12.ps1` of v2026.11.27.9, commits 10862a6,
 //! e69e39c, f3534e6 and 0f0ada1 there), where it was measured on Windows 10
 //! 22H2 and on Windows 11 22H2 and 25H2.

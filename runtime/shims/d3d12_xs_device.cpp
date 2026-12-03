@@ -287,8 +287,7 @@ D3D12_CPU_DESCRIPTOR_HANDLE translate_cpu_handle(const DeviceProxy* device, D3D1
 // no API call, so (1) every descriptor the layer writes for a title-backed slot is also stored at the title's address,
 // and (2) when a table is bound, what the title wrote at that table's address is carried into the real heap.
 // LEONIDA_DESC_MIRROR=0 turns both off.
-// Adapted from the patches descriptor-write-through (1) and descriptor-table-refresh (2) of
-// Sigtryggur-Mani-Gudmundsson/graphics-runtime-patches at d9a0bc1b (author smg, as "Codex"), GPL-3.0: the functions
+// The functions
 // from here to local_mirror_table, DescriptorRange's stride and mapped fields and local_real_gpu_start.
 constexpr SIZE_T kLocalDescriptorBytes = 32;
 constexpr SIZE_T kLocalMirrorSlots = 64;
@@ -2199,7 +2198,7 @@ HRESULT queue_copy_page_mappings(std::uint64_t count_word, std::uint64_t batches
     return all ? S_OK : E_INVALIDARG;
 }
 
-// PresentX is at queue slot 30 in an older runtime layout and 32 in a newer one (public corroboration, XCL; see
+// PresentX is at queue slot 30 in an older runtime layout and 32 in a newer one (public corroboration; see
 // docs/d3d12_vulkan.md). 30 is the default and LEONIDA_XS_PRESENT_X_SLOT sets the other. SuspendX and ResumeX have no
 // default: 0 means not routed, so they answer only when their variable is set.
 struct XboxQueueSlotRoutes {

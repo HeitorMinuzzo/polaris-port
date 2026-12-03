@@ -77,7 +77,7 @@ inline constexpr std::uint32_t indirect_clamp_budget = 1u << 27;
 
 // What the pass lets a dispatch record ask for in x, y and z: the device's own maxComputeWorkGroupCount. A fixed
 // 65 535 cut a dispatch of more groups in x short on a device that runs them, and the groups past the cut never wrote
-// their output (blocky patches; the idea is from codec-d/cool_fox docs/findings.md). A limit the device reports as 0
+// their output (blocky patches). A limit the device reports as 0
 // is taken as Vulkan's guaranteed minimum.
 inline std::uint32_t indirect_clamp_dispatch_limit(const VkPhysicalDeviceLimits& limits, int axis) {
     const std::uint32_t limit = limits.maxComputeWorkGroupCount[axis];

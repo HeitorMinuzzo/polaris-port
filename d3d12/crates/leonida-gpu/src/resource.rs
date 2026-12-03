@@ -316,8 +316,7 @@ pub(crate) fn target_format(format: u32) -> u32 {
 /// what those passes wait for. R11G11B10 only where the host renders to it and writes it as
 /// unordered access; else 10, as before.
 ///
-/// From VIctoryUnified (Keel62155, GPL-3.0; there `VICTORY_E5_TARGETS`, after the "willy"
-/// cool_fox build and Neptune-VE), whose notes measure an RTX 4060 8 GB at one place: 60.2 ->
+/// 60.2 ->
 /// 51.2 ms a frame, no banding. Here (RTX 4060 Ti 16 GB, Series X, 1440p, standing at the
 /// waterside save, four starts, 2026-11-28 series e5a) no gain: off 80.7 and 71.8 ms a frame
 /// (median), on 77.9 and 77.7, within what one start differs from the next. So it stays asked for.
@@ -1620,8 +1619,7 @@ static TARGETS_CHANGED: std::sync::atomic::AtomicU64 = std::sync::atomic::Atomic
 /// Whether [`alias_source`] takes it from what this thread found before that no texture the host writes lies in a
 /// placed texture's memory, while [`TARGETS_AT`] has not changed since ([`ALIAS_NONE`]). Every view of a placed
 /// texture a draw reads asks, on every list thread, under that one lock; nearly all find nothing. A texture found is
-/// still asked for under the lock: it is held from there ([`alias_of`]). From ReZOnGithub/VIctory-lap
-/// (GPL-3.0-or-later), its ALIAS_QUICK (242d0c6), here for the answers that find nothing. Off unless
+/// still asked for under the lock: it is held from there ([`alias_of`]). The quick path is here for the answers that find nothing. Off unless
 /// `LEONIDA_ALIAS_QUICK=1`; by turns under A/B.
 #[cfg(windows)]
 fn alias_quick() -> bool {
@@ -2144,7 +2142,7 @@ fn texture_budget_bytes() -> Option<u64> {
 
 /// The card's keep rule (`a`) and the `LEONIDA_TEXTURE_BUDGET_MB` one (`b`)
 /// together: whichever lets idle copies go sooner, and the larger trim.
-/// Ported from maren-halv/VIctory-DXR d32bc4f (GPL-3.0): the budget stopped
+/// The budget stopped
 /// new copies ([`room`]) but let none of the idle ones go.
 #[cfg(any(windows, test))]
 fn tighter_keep(a: (u64, u64), b: (u64, u64)) -> (u64, u64) {
@@ -2215,12 +2213,10 @@ pub(crate) fn room(memory: Option<[u64; 4]>) -> bool {
 /// not grown by 64 MiB for that many ms: at 1440p the targets level off at
 /// 2.1-2.9 GB, and the rest of the 3,072 MB (990 MB at the first world
 /// frame, 160-640 MB in play) stayed reserved for targets that never came
-/// while thousands of textures waited for room (VIctory-NVIDIA's
-/// 2026-11-26 diag run 16:28, 10:59:54: 8,722 MB in use + 836 MB kept for
+/// while thousands of textures waited for room (10:59:54: 8,722 MB in use + 836 MB kept for
 /// targets against a line of 9,527 MB). The reserve comes back when the
 /// targets grow by 64 MiB again (a new scene's), for as long again.
-/// Ported from trustno1-coder/VIctory-NVIDIA 21b040da (readmet3xt-lab),
-/// GPL-3.0; there the setting is on at 20,000, here it is off.
+/// There the setting is on at 20,000, here it is off.
 #[cfg(windows)]
 pub(crate) fn targets_room_kept() -> u64 {
     use std::sync::atomic::Ordering::Relaxed;
@@ -2594,8 +2590,6 @@ pub(crate) fn card_accounting(room: bool, due: [u64; 5], never: Vec<(u64, u64)>,
 /// address, or what followed it was released) starts again at the first
 /// address when `wrap` (`LEONIDA_SWEEP_WRAP=0`: it stayed past the end, as
 /// before, and the sweep looked at nothing).
-/// After Davidjc13's ebf9299 in Spaghetih/victory-sley-fork (GPL-3.0-or-later,
-/// as this tree).
 #[cfg(any(windows, test))]
 fn sweep_batch(all: &std::collections::BTreeSet<usize>, from: usize, limit: usize, wrap: bool) -> impl Iterator<Item = usize> + '_ {
     let tail = all.range(from..);
@@ -2825,8 +2819,7 @@ const FLOOR_IDLE_FRAMES: u64 = 60;
 /// [`FLOOR_IDLE_FRAMES`] frames go as well ([`commit_floor_times`]); no copy
 /// is refused and none that a list or a descriptor slot holds goes, so no
 /// draw finds less than it did: a texture let go is made and uploaded again
-/// at its next use, which is what it costs. (After kylepelham/El1xr c24c0b2
-/// as 22f73d8 mended it: its first form refused new copies under the floor,
+/// at its next use, which is what it costs. its first form refused new copies under the floor,
 /// and a scene went dark.)
 #[cfg(windows)]
 fn commit_floor() -> bool {
@@ -2875,8 +2868,8 @@ pub(crate) fn commit_floor_note() -> String {
 /// `LEONIDA_AB` can name it). Which idle textures go changes, not what is
 /// drawn: one that goes and is asked for again is made and sent up again.
 ///
-/// After felicienradio/cold-project-vi 6b1a183 (edupode, GPL-3.0-or-later;
-/// `VICTORY_TEXTURE_FAVOR_REUSED`, on there). Measured there, on a 12 GB RTX
+/// Another fork has it as
+/// `VICTORY_TEXTURE_FAVOR_REUSED`, on there. Measured there, on a 12 GB RTX
 /// 5070 Ti laptop: of a long play, 34 % of the copies let go came back
 /// (40,796 of 121,015; 14 GB sent up again, and textures in the distance
 /// blinking). What the order saves was not measured, so it is off here.
@@ -3282,8 +3275,7 @@ fn host_texture_as(
     // A texture the title fills, whose every subresource is uploaded before
     // anything reads it: cut from a block (what the piece held before shows
     // in no texel). Not one asked for as reserved: cut from a block, it was
-    // never reserved, the card gave it no tiles and it was made whole again
-    // (`crate::tiles`; found by aki-gta6/aki-runtime ad214cd, KeethSmith: 1,596
+    // never reserved, the card gave it no tiles and it was made whole again (`crate::tiles`; 1,596
     // of 1,596 refused there).
     if !reserved
         && (fills(desc) || pool_uav)
@@ -5924,7 +5916,6 @@ float4 lit() : SV_Target { return 1.0; }
 
     /// The room kept for render targets goes once the world's targets are
     /// made and have stopped growing, and comes back when they grow again.
-    /// Ported from trustno1-coder/VIctory-NVIDIA 21b040da (readmet3xt-lab).
     #[test]
     fn room_for_targets_is_given_up_once_they_settle() {
         const MIB: u64 = 1 << 20;

@@ -145,7 +145,7 @@ fn dir64_relocations(bytes: &[u8], info: &ImageInfo) -> Vec<(usize, u32)> {
         // Whole entries of this block only (an odd size leaves a byte that is
         // not one), and no page so high that an entry's place overflows: a
         // malformed table yields fewer relocations, not a panic or a read of
-        // the next block (after edsuuu/VI-BR-PORT df2b835d7).
+        // the next block.
         let mut entry = at + 8;
         while entry + 2 <= at + block {
             let Some(e) = bytes.get(entry..entry + 2) else {

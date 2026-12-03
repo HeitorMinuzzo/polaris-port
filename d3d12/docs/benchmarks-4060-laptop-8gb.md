@@ -1,8 +1,6 @@
 # RTX 4060 Laptop (8 GB) — 47-sample session and switch A/B
 
-> **Provenance and scope:** This is a documentation port of
-> [`edsuuu/VI-BR-PORT` `017aca58b1e0f033ea8d30ae4da8043a614f43f4`](https://github.com/edsuuu/VI-BR-PORT/commit/017aca58b1e0f033ea8d30ae4da8043a614f43f4),
-> authored by **YUYING234** and committed by **edsuuu**, under that repository's GPL-3.0-or-later terms. The commit is named
+> **Provenance and scope:** This is a documentation port from another fork, under that repository's terms. The commit is named
 > by [MoonEyes' open-work table](https://github.com/ProjectLeonida/mandy/issues/2570#issuecomment-7244538127) as
 > `PORT-BR-DOC-4060-LAPTOP`. These are the source project's measurements, not results
 > reproduced on Mandy or on the machine that ported this page. The historical `VICTORY_*` switch names are retained from the

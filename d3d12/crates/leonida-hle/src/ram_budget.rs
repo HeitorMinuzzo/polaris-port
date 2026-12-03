@@ -16,16 +16,15 @@
 //! available (by default an eighth of the PC's RAM, 1024 to 6144 MB: 2048 on
 //! a 16 GB PC). Unset: no budget.
 //!
-//! Ported from XCL's `ram_budget.rs` (https://github.com/xcl-dev/xcl,
-//! GPL-3.0-or-later), with the reserve's default scaled to the PC's RAM.
+//! `ram_budget.rs` , with the reserve's default scaled to the PC's RAM.
 //!
 //! `LEONIDA_WORKING_SET_MB=<MB>`: a soft minimum of the working set. Windows
 //! trims the other processes' working sets first when RAM is short, and ours
 //! below it only when there is nothing else to take. Only a soft one: a hard
 //! minimum of 10 GB on a 16 GB PC took free RAM down to 0.1 GB while loading
 //! and the driver removed the card. With a maximum (`LEONIDA_RAM_MB`) it stays
-//! 256 MB under it. After oliedevofc/WelcomeToVice `VICTORY_WORKING_SET_MB`
-//! with `VICTORY_WORKING_SET_SOFT=1` (GPL-3.0-or-later), measured there on a
+//! 256 MB under it. Another fork's `VICTORY_WORKING_SET_MB`
+//! with `VICTORY_WORKING_SET_SOFT=1`, measured there on a
 //! 16 GB PC; not measured here.
 
 const MB: u64 = 1 << 20;

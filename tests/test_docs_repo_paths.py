@@ -28,7 +28,7 @@ EXTERNAL_LINK = re.compile(
     \)""",
     re.VERBOSE,
 )
-# Pages that quote another project's tree (SCARAB, americas-recomp): their paths are not this repository's.
+# Pages that quote another project's tree: their paths are not this repository's.
 OTHER_PROJECTS = {"docs/fssm_crosscheck.md", "docs/d3d12_xs_surface.md"}
 # Build output, not tracked.
 BUILD_OUTPUT = ("runtime/build",)

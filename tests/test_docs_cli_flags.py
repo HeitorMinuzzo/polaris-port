@@ -30,7 +30,7 @@ FOREIGN = {"--search", "--state", "--index-url", "--help",
            "--invert-paths", "--test-threads", "--ignored", "--nocapture", "--all-targets",
            "--ssa-rewrite", "--eliminate-dead-code-aggressive", "--eliminate-dead-branches", "--merge-blocks",
            "--cfg-cleanup", "--merge-return", "--scalar-replacement"}
-# Pages that quote another project's tree (SCARAB, americas-recomp, VIctory).
+# Pages that quote another project's tree (VIctory).
 OTHER_PROJECTS = {"docs/fssm_crosscheck.md", "docs/d3d12_xs_surface.md", "docs/port_plan.md"}
 CLAP_LONG_FIELD = re.compile(
     r"#\[arg\([^\]]*\blong\b[^\]]*\)\](?:\s*(?:///[^\n]*|#\[[^\]]*\]))*\s*(?:pub(?:\([^)]*\))?\s+)?([a-z][a-z0-9_]*)\s*:",

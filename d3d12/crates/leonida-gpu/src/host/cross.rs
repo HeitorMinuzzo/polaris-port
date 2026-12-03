@@ -7,9 +7,8 @@
 //! the shaders wrote is in title memory) and the big one is refreshed again. A submission prepared while that flight
 //! is in the air refreshes the big one from title memory as it was before the flight, and its draws read those bytes:
 //! a frame of old vertices, records or transforms under whatever moves, pulled into big flat triangles (the torn
-//! cars, trailers and people that voidopcode/vilocity ccb27fd traced to the merge under flights' writes; settling,
-//! which that turns off, lands the flights before such a refresh, as a side effect). The note on such refreshes came
-//! with the runtime taken from trustno1-coder/VIctory-NVIDIA ("triangles flung across the screen with the relay on",
+//! cars; settling, which that turns off, lands the flights before such a refresh, as a side effect). The note on such refreshes came
+//! with the runtime ("triangles flung across the screen with the relay on",
 //! `upcheck::cross_on`, which settles the flights for them). The up-copy check counted them in every second of a
 //! standing run (run d254: 4 MiB buffers at 0xdab000000 and 0xd49400000 refreshed while flights wrote 4 bytes to
 //! 32 KiB inside them through copies of their own, some 280 refreshes a second).

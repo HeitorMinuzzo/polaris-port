@@ -149,9 +149,7 @@ shim beyond the size check it already does. The last one is behaviour the first 
   A title may fill the page-number table such a list points into only in its submit path, so an early read finds
   page 0 (the entry fails) or the number the slot held before (the data lands in a page that now belongs to
   something else, with no error). A full queue submits the held entries too, since the title cannot call `Submit`
-  while it waits in an enqueue, and so does `Close`. The idea is from VIctory (`Marvisak/VIctory` `eddde73`, also
-  in `fxceless/victory-fork` `79cfdd9`); the queue here keeps its order, so entries behind a held read wait with
-  it. `LEONIDA_DSTORAGE_HOLD_PAGES=0` restores the automatic submit of everything. A hold ends after
+  while it waits in an enqueue, and so does `Close`. `LEONIDA_DSTORAGE_HOLD_PAGES=0` restores the automatic submit of everything. A hold ends after
   `LEONIDA_DSTORAGE_HOLD_MS` milliseconds without a `Submit` (2000 unless set): the held entries are submitted with
   their page lists as they are, as a timed release, so a path that never calls `Submit` cannot stall for good. `0`
   is no time limit (a hold of five seconds is then logged once). The `[rt] ds-hold` line counts automatic submits,

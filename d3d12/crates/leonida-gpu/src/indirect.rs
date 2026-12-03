@@ -119,7 +119,7 @@ void main(uint3 id : SV_DispatchThreadID, uint gi : SV_GroupIndex) {
         }
         // A record of MOST_DRAW vertices or indices an instance, or more, is
         // no draw of the title's (a slot it has not filled): it runs empty
-        // and charges nothing (victory-fork f85101b6, its window checker
+        // and charges nothing (its window checker
         // found 90 of 2^24 vertices in one list).
         if (want.x >= MOST_DRAW) {
             want = uint2(0, 0);
@@ -147,9 +147,7 @@ void main(uint3 id : SV_DispatchThreadID, uint gi : SV_GroupIndex) {
         // Mesh dispatches: the console reads X alone and runs Y and Z as 1,
         // whatever the record holds there. The terrain's tessellation writes
         // (X, 0, 0), and D3D12 drops a dispatch with a 0 in it: the near
-        // ground was missing from the G-buffer, black with white specks
-        // (VIctory-NVIDIA 216bca9, invismann, through vilocity 41bccf0;
-        // GPL-3.0-or-later). A record over the most a dispatch runs is a
+        // ground was missing from the G-buffer, black with white specks. A record over the most a dispatch runs is a
         // slot the title has not filled (the title leaves all ones there):
         // empty, and not counted below either. (65,535 groups of meshlets
         // read through the garbage beside it read past every buffer.)

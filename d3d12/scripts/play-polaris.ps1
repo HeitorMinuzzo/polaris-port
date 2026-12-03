@@ -5,65 +5,57 @@
 #
 # What it sets, and where each came from:
 # - LEONIDA_WINDOW_KB=1024, LEONIDA_WINDOW_TAILS=1, LEONIDA_LOOSE_READ=1: copies of the title's memory cut on a
-#   1 MiB grid, and their lookups under a read lock (readmet3xt-lab/foxhound's memory saver for 6 and 8 GB cards:
-#   about 280 MB less card memory, the same frame rate).
+#   1 MiB grid, and their lookups under a read lock (the same frame rate).
 # - LEONIDA_ALLOCATOR_TRIM=1, LEONIDA_KEEP_FREED=0: command allocators taken anew now and then, and freed card memory
-#   given back (with the above, srmooon/sixmoon's "save memory", measured there as 21 GB of RAM in use down to
+#   given back (with the above, measured there as 21 GB of RAM in use down to
 #   16-17 GB at the same frame rate; its windows in the card's memory need resizable BAR, which play-nvidia.ps1
 #   already asks for on PCs under 48 GB of RAM).
-# - The heat-haze pass (731a39171b568298) left out, as sixmoon does by default: no haze over hot surfaces, less work
-#   for the card, and none of its wrong motion inside characters (sixmoon's docs/dlss.md).
+# - The heat-haze pass left out, as another fork does by default: no haze over hot surfaces, less work
+#   for the card, and none of its wrong motion inside characters.
 #
 # -NoWaterLight   the water's light passes (the CS_TransmissionVolumetrics family) left out too: darker, bluer water.
-#                 sixmoon measured about 15 ms of the card a frame on a 32-lane card; on a 64-lane card such as the
+#                 another fork measured about 15 ms of the card a frame on a 32-lane card; on a 64-lane card such as the
 #                 RX 580 they run without the 32-lane form's costs, so this is not on by default.
 # -StreamBound    LEONIDA_STREAM_BOUND=1: vertex streams copied only up to the next texture (less card memory; a
 #                 wrong guess shows as broken models: watch characters and vehicles).
 # -Lowest         the lowest height of the dynamic resolution (default 540; 480 for the weakest cards).
-# -Fsr            AMD FSR 3.1 makes the 1080-line picture in place of the title's upscaler (LEONIDA_UPSCALE=fsr,
-#                 leonida-gpu's fsr/upscale.rs, from readmet3xt-lab/foxhound): the title renders a fixed -FsrFrom
+# -Fsr            AMD FSR 3.1 makes the 1080-line picture in place of the title's upscaler (LEONIDA_UPSCALE=fsr, leonida-gpu's fsr/upscale.rs): the title renders a fixed -FsrFrom
 #                 lines through its FidelityFX path and AMD's PC upscaler takes that dispatch. Needs AMD's signed
 #                 amd_fidelityfx_upscaler_dx12.dll (FidelityFX SDK 2.x, signedbin) in -FidelityFxDir (default
 #                 d3d12\amd-sdk\FidelityFX\bin, or LEONIDA_FIDELITYFX_DIR). Without it, the plain path as before.
-# -FsrFrom        the render height FSR upscales from (default 720: FSR's quality mode; 540 performance).
-# -Skip           groups of passes left out (scripts\skip\README.md, from bymsec/victory-rx580's RX 580 lists), by name
-#                 and comma: default bvhskin,killfx (ray-tracing skinning, which no ray here uses, and the death
+#                 -FsrFrom        the render height FSR upscales from (default 720: FSR's quality mode; 540 performance).
+# -Skip           groups of passes left out (scripts\skip\README.md), by name
+# and comma: default bvhskin,killfx (ray-tracing skinning, which no ray here uses, and the death
 #                 screen effect that came before that fork's GPU hangs); 'balanced' is that fork's preset (also
 #                 clouds, fog, far shadows, blood and hit particles); 'none' leaves every pass in.
-# -TitleHighest   the priority of the title's "highest" job threads (default -1, below normal: on six cores they held
-#                 every core and the threads the frame waits for stalled, bymsec/victory-rx580; 'as-set' as the title
+#                 -TitleHighest   the priority of the title's "highest" job threads (default -1, below normal: on six cores they held
+# every core and the threads the frame waits for stalled; 'as-set' as the title
 #                 sets them).
-# -Patches        lower quality settings written into the title's code in memory (LEONIDA_PATCH; the files on disk
-#                 are not touched, and nothing is written unless every patch finds the bytes it expects). From
-#                 bymsec/victory-rx580's run_rx580.ps1, the idea and most addresses from ToLIManl/VIctory-Hydra's
-#                 engine.rs (GPL-3.0-or-later). 'low' (default): volumetrics 128, LOD scale 0.05, small objects culled
+#                 -Patches        lower quality settings written into the title's code in memory (LEONIDA_PATCH; the files on disk
+# are not touched, and nothing is written unless every patch finds the bytes it expects). Volumetrics 128, LOD scale 0.05, small objects culled
 #                 at 3.5, vehicle LOD bias 1.5, and lower trees, water, reflections and terrain detail; 'lowest': also
 #                 no sun shadows; 'none': the title's own settings.
-# -Ram            LEONIDA_RAM_MB, a hard maximum for the process's working set (leonida-hle's ram_budget.rs, from
-#                 xcl-dev/xcl): 'auto' keeps an eighth of the PC's RAM available (2 GB on 16 GB) by letting Windows
+#                 -Ram            LEONIDA_RAM_MB, a hard maximum for the process's working set (leonida-hle's ram_budget.rs): 'auto' keeps an eighth of the PC's RAM available (2 GB on 16 GB) by letting Windows
 #                 take the pages used least out of the process; a number is a fixed maximum in MB; 'off' (default)
 #                 none. Pages taken out come back with a soft fault, so watch for stutter.
 # -WorkingSetMB   LEONIDA_WORKING_SET_MB, a soft minimum of the working set in MB: Windows trims the other processes
-#                 first when RAM is short (kept 256 MB under -Ram's maximum). Off unless given. From
-#                 oliedevofc/WelcomeToVice (VICTORY_WORKING_SET_SOFT), which found a hard one removed the card.
-# -ScratchFloor   LEONIDA_SCRATCH_FLOOR=1: a trim under memory pressure keeps the last 64 MB of idle scratch chunks
-#                 instead of freeing all of them and making them anew a frame later (WelcomeToVice measured 1.6 GB a
-#                 minute of that on 16 GB). Off unless given.
-# -NoBvhBuild     LEONIDA_SKIP_BVH_BUILD=1: the title's own BVH builder (XboxBvhBuilder compute) is left out; with
-#                 LEONIDA_BVH_MISS=1 (this tree's default without hardware rays) every ray misses and nothing reads
+#                 first when RAM is short (kept 256 MB under -Ram's maximum). Off unless given. A trim under memory pressure keeps the last 64 MB of idle scratch chunks
+#                 instead of freeing all of them and making them anew a frame later. Off unless given.
+#                 -NoBvhBuild     LEONIDA_SKIP_BVH_BUILD=1: the title's own BVH builder (XboxBvhBuilder compute) is left out; with
+# LEONIDA_BVH_MISS=1 (this tree's default without hardware rays) every ray misses and nothing reads
 #                 what it builds. The GPU hung on an RX 580 right after it first ran, three runs of three. A test.
-# -Dred          device-removed data for a GPU hang: 'light' (breadcrumbs: which list and command the card stopped at),
-#                 'full' (markers with a text per command: slower, and it uses much RAM), 'off' (default).
-# -NoMeshEmulation  LEONIDA_MESH_EMULATE=0: the title's mesh draws are not drawn (a test: missing geometry expected).
-# -NoEmuIndirect  LEONIDA_MESH_EMU_INDIRECT=0: the emulated mesh pipelines' indirect executions are dropped (a test).
+#                 -Dred          device-removed data for a GPU hang: 'light' (breadcrumbs: which list and command the card stopped at),
+# 'full' (markers with a text per command: slower, and it uses much RAM), 'off' (default).
+#                 -NoMeshEmulation  LEONIDA_MESH_EMULATE=0: the title's mesh draws are not drawn (a test: missing geometry expected).
+#                 -NoEmuIndirect  LEONIDA_MESH_EMU_INDIRECT=0: the emulated mesh pipelines' indirect executions are dropped (a test).
 # -NoEmuDraw      LEONIDA_MESH_EMU_DRAW=0: emulated mesh passes run their compute form but not their draw (a test:
 #                 a hang that stays is the compute side's).
-# -MeshOnePixel   LEONIDA_MESH_TEST=scissor: mesh draws (emulated ones too) run their shaders but rasterise one pixel
-#                 (a test: a hang that goes away came from the pixels they cover).
-# -LoopLimit N    LEONIDA_SHADER_LOOP_LIMIT=N: shader loops are left after N iterations (2^20 without it; a test: a hang
-#                 that goes away came from loops run to the limit). Every shader is translated again on the first start.
+#                 -MeshOnePixel   LEONIDA_MESH_TEST=scissor: mesh draws (emulated ones too) run their shaders but rasterise one pixel
+# (a test: a hang that goes away came from the pixels they cover).
+#                 -LoopLimit N    LEONIDA_SHADER_LOOP_LIMIT=N: shader loops are left after N iterations (2^20 without it; a test: a hang
+# that goes away came from loops run to the limit). Every shader is translated again on the first start.
 # -Wave32Shared LEONIDA_WAVE32_SHARED=1: compute programs of several console waves of 32 run two to a host wave of 64
-#                 instead of being refused (a test: TAA2U's resolve is one, and without it the world was black under the
+# instead of being refused (a test: TAA2U's resolve is one, and without it the world was black under the
 #                 HUD; the picture may be wrong in places). Every shader is translated again on the first start.
 # -InPlace        LEONIDA_INPLACE=1: windows of title memory outside buffers are given to the card as the title's own memory
 #                 instead of copies in memory shared with the card (experimental: less RAM; their pages stay locked in it).
@@ -74,33 +66,33 @@
 #                 half of the PC's memory the card may share. On 16 GB that half ran out at the world's first frames.
 # -ReserveCard N  LEONIDA_CARD_RESERVE_BUDGETS (1 here, 0 turns it off): the card's room for those windows is kept from
 #                 the textures, and windows go to the card up to 97 hundredths of its budget instead of 80. Without it
-#                 the textures filled the card and 3.7 GB of windows stayed in the shared half (2026-12-03).
-# -IdleShed N    LEONIDA_IDLE_SHED (1 here, 0 turns it off): host lists that have run and wait in the pool take new
-#                 command allocators and let the old ones go. On the RX 580 each allocator that recorded holds 1 MB or
+# the textures filled the card and 3.7 GB of windows stayed in the shared half (2026-12-03).
+#                 -IdleShed N    LEONIDA_IDLE_SHED (1 here, 0 turns it off): host lists that have run and wait in the pool take new
+# command allocators and let the old ones go. On the RX 580 each allocator that recorded holds 1 MB or
 #                 more of the shared half until it ends, and about 2,600 of them were alive.
-# -Measure        Where a frame's time goes (a diagnostics run: do not read its frame rate): LEONIDA_TIMELINE writes three
-#                 timelines of 3 frames at -MeasureAt, +60 and +120 seconds, LEONIDA_CARD_SPANS=1 logs the card's own
+#                 -Measure        Where a frame's time goes (a diagnostics run: do not read its frame rate): LEONIDA_TIMELINE writes three
+# timelines of 3 frames at -MeasureAt, +60 and +120 seconds, LEONIDA_CARD_SPANS=1 logs the card's own
 #                 time on our submissions (LEONIDA_OWN_STAMPS=1: on our own lists in them; LEONIDA_INDIRECT_RUNS=1: the runs of mesh executions), and LEONIDA_PROFILE samples the runtime's threads (never the title's:
 #                 findings.md) every 10 ms from +150 to +270 s. The files go to the log folder as measure-<time>*.
 # -MeasureAt S    Seconds after the start of the first timeline (330 here): the world should be on screen by then.
-# -MeshPasses N   LEONIDA_MESH_EMU_PASSES=N (1 here, 0 leaves the runtime's 4; 1 to 16): passes of an indirect execution of an emulated mesh
+#                 -MeshPasses N   LEONIDA_MESH_EMU_PASSES=N (1 here, 0 leaves the runtime's 4; 1 to 16): passes of an indirect execution of an emulated mesh
 #                 pipeline. Each pass costs two binds and two waits on the card even when empty, and a timing run on
-#                 the RX 580 had those executions at 210-300 ms of a 330-440 ms frame for 5,000-12,000 groups in all
+# the RX 580 had those executions at 210-300 ms of a 330-440 ms frame for 5,000-12,000 groups in all
 #                 (the largest record 174 groups): one pass holds that, and took the frame from about 400 to 230 ms
 #                 (median, standing; 2026-12-03). Groups past what the passes hold are cut.
-# -CardTiming     LEONIDA_GPU_TIMING=1 with LEONIDA_D3D12_DRED=1 (docs/measuring_fps.md: the launcher's DRED is not
-#                 enough): every command between two GPU timestamps, and the log lists the card's time by command and
-#                 the heaviest kinds. Each list is then submitted on its own: much slower, and DRED takes more memory.
-# -AbRtResolve    what the ray-tracing resolve passes cost the card, in one run: every 10 s (LEONIDA_AB) the next phase
+#                 -CardTiming     LEONIDA_GPU_TIMING=1 with LEONIDA_D3D12_DRED=1 (docs/measuring_fps.md: the launcher's DRED is not
+# enough): every command between two GPU timestamps, and the log lists the card's time by command and
+# the heaviest kinds. Each list is then submitted on its own: much slower, and DRED takes more memory.
+#                 -AbRtResolve    what the ray-tracing resolve passes cost the card, in one run: every 10 s (LEONIDA_AB) the next phase
 #                 leaves out, or runs again, the 1,000 CS_RaytracingResolve and 34 traced-shadow programs of
 #                 rt_off_hashes.txt (LEONIDA_SKIP_TRY_A). They run by default (every ray a miss: left out, foliage in
 #                 shade and blinds showed magenta blocks). RX 580, standing at 5,000 draws (2026-12-03): the card busy
-#                 295.0 ms a frame without them against 300.4 with them, 6 phases each. Same as -AbSkip rt.
-# -AbSkip         the same for up to three sets at once, by comma, each its own switch (LEONIDA_SKIP_TRY_A, _B, _C: every
+# 295.0 ms a frame without them against 300.4 with them, 6 phases each. Same as -AbSkip rt.
+#                 -AbSkip         the same for up to three sets at once, by comma, each its own switch (LEONIDA_SKIP_TRY_A, _B, _C: every
 #                 combination comes in turn, 10 s each): a group of scripts\skip, 'rt' (rt_off_hashes.txt) or one
-#                 16-digit shader hash. The log's "A/B phase" lines give each phase's frame and the card's busy time.
+# 16-digit shader hash. The log's "A/B phase" lines give each phase's frame and the card's busy time.
 #                 A timing test: the picture is wrong in the phases that leave something out.
-# All of it is a starting point, not a measurement on an RX 580: compare with the F3 panel.
+#                 All of it is a starting point, not a measurement on an RX 580: compare with the F3 panel.
 param(
     [string]$Skip = 'bvhskin,killfx',
     [ValidateSet('-2', '-1', '0', '1', 'as-set')][string]$TitleHighest = '-1',
@@ -209,7 +201,7 @@ if ($Skip -and $Skip -ne 'none') {
     $weak.LEONIDA_SKIP_FILE = $files -join ';'
 }
 if ($Patches -ne 'none') {
-    # rva=new:expected (1.0.2.1). The first one is in victory-rx580's base set, which notes no reason for it.
+    # rva=new:expected (1.0.2.1). The first one is set, which notes no reason for it.
     $patch = @(
         '0x28d0d60=31c0c3:ffc9f7c1f7ffffff0f94c0c3',
         # volumetrics 128, LOD scale 0.05, small object cull 3.5, vehicle LOD bias 1.5

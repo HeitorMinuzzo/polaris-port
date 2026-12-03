@@ -1,4 +1,4 @@
-# Starts the title on Leonida's D3D12 runtime (d3d12/, from trustno1-coder/VIctory-NVIDIA) on Windows.
+# Starts the title on Leonida's D3D12 runtime (d3d12/) on Windows.
 # The Vulkan renderer stays scripts\play.ps1; Linux uses scripts\play-linux.sh (docs/linux.md).
 #
 #   powershell -ExecutionPolicy Bypass -File scripts\play-d3d12.ps1 -Game <folder with game_scarlett_master.exe>
@@ -38,7 +38,7 @@
 # -Capture       F9 in the game saves that frame and the pictures it drew
 # -NoPrecompile  start at once: by default every shader is translated and the pipelines earlier runs drew with are
 #                made before the title starts (minutes the first time, seconds after)
-# -PrecompileAll every pipeline the title has created in earlier runs, not only those drawn with (as foxhound):
+# -PrecompileAll every pipeline the title has created in earlier runs, not only those drawn with:
 #                fewer stalls in new places; an hour or more and gigabytes the first time
 # -Log           the runtime's log goes to a file under %LOCALAPPDATA%\Leonida\logs
 # -DryRun        prints the settings this start would run with and stops: nothing is built or started

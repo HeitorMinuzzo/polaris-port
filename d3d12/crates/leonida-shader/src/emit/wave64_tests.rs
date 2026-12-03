@@ -709,7 +709,7 @@ fn scc_of_a_mask_operation_joined_with_a_scalar_test_needs_the_skip_wave_wide() 
 }
 
 /// A dispatch counted in threads: of the last group only the lanes below the
-/// count store (after DexNom/VIctory bc3cd4b0).
+/// count store.
 #[test]
 fn the_lanes_past_a_count_of_threads_do_not_run() {
     // Each lane that runs adds 1 to counter[local x].
@@ -1288,8 +1288,7 @@ fn the_console_threads_of_an_8_by_8_wave64_group_are_each_given_once() {
 /// On a host of 32-lane waves it must run as two host waves (waves of 32,
 /// so the pipeline is made: NVIDIA refuses `WaveSize(64)`), and both must
 /// stay alive for the barriers of the halves' exchange while the lanes past
-/// the limit count for nothing and store nothing (adapted from
-/// fxceless/victory-fork#646's test).
+/// the limit count for nothing and store nothing.
 #[test]
 fn partial_dispatch_with_a_cross_half_wave_op_runs_in_32_lane_waves() {
     let mut words = vec![
@@ -1877,7 +1876,7 @@ fn loop_left_lane_by_lane() -> NativeProgram {
 /// as it did; unset or with `1` the branch that closes its loop is taken by each host wave
 /// together ([`structure::structure_wide_host`]), so that a host wave's lanes are still one wave
 /// where the lane read stands. Lowered and validated only: what a card makes of either form is not
-/// tried here. (After trustno1-coder/VIctory-NVIDIA 64d4931, GPL-3.0, which has no test of it.)
+/// tried here. (which has no test of it.)
 #[test]
 fn a_loop_the_lanes_leave_one_by_one_is_left_by_each_host_wave_together_when_asked() {
     let native = loop_left_lane_by_lane();

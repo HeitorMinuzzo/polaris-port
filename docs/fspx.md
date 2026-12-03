@@ -409,7 +409,7 @@ The eight recovered programs pass Vulkan 1.2 SPIR-V validation. The original con
 parts select the same module. Changing one bit of the supplied state rejects the candidate in all 29 cases.
 
 On an RTX 4070, passes 1, 2, 7, 9, 10, 11 and 12 matched every byte of the 32 MiB reference tensor for one
-workgroup. Five references came from the TuxBox native gfx1036 tensor measurements. The other two came from
+workgroup. Five references came native gfx1036 tensor measurements. The other two came from
 an independent ISA interpreter. The postpass matched all 81,920 reference image components with a maximum
 finite absolute error of 5.96e-8. These checks use deterministic inputs.
 

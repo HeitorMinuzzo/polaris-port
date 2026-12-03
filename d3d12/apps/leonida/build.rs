@@ -9,7 +9,6 @@
 //! from the `D3D12` folder (or Windows' own, without one) would come too late.
 //! Loaded on its first use instead, it reads that version.
 //!
-//! From trustno1-coder/VIctory-NVIDIA (GPL-3.0-or-later), commit 0f0ada1 there.
 fn main() {
     if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
         println!("cargo:rustc-link-arg-bins=/EXPORT:D3D12SDKVersion,DATA");

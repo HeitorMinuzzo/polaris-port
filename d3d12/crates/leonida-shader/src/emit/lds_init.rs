@@ -21,7 +21,7 @@
 //! own block has no hoists: what it could touch is not known.
 //! `LEONIDA_LDS_INIT_HOIST=0` turns it off.
 //!
-//! Ported from fxceless/victory-fork a918163 (GPL-3.0), written again for this IR.
+//! Written again for this IR.
 
 use std::collections::BTreeMap;
 

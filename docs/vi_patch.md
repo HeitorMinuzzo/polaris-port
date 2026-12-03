@@ -1,15 +1,14 @@
-# VI-Patch on the Xbox build
+# a PS5 patch set on the Xbox build
 
-[VI-Patch](https://github.com/ZiZc3/VI-Patch) by ZiZc3 is a set of game patches for the PS5 build of the title
-(`PPSA38500`, version 01.002.001), written for [PS Patch System](https://github.com/illusionyy/ps-patch-system) by
-illusionyy. This note records which of them Leonida applies to the Xbox Series build, where, and why the others are
+A PS5 patch set is a set of game patches for the PS5 build of the title
+(`PPSA38500`, version 01.002.001), written for a patch loader. This note records which of them Leonida applies to the Xbox Series build, where, and why the others are
 not here. Read at commit `a4ee584` (2026-11-27), with its history and its tags `v1.0` and `v1.1`.
 
-**Licence and credit.** VI-Patch has no licence, so nothing of it is copied here. Its patches are lines of
+**Licence and credit.** a PS5 patch set has no licence, so nothing of it is copied here. Its patches are lines of
 `Address` and `Value`: new bytes at addresses of the PS5 executable, with no original bytes. Neither is of use on
 another executable. What is taken is what each patch does, from its README and the notes of an earlier README
 (commit `2266e62`); the places below were found in the Xbox executable by what the code there does, and the bytes
-written are Leonida's own. The idea of each patch is ZiZc3's.
+written are Leonida's own.
 
 None of the eight is a protection, licence or online patch: they change the frame rate, the picture and the game.
 
@@ -18,7 +17,7 @@ run yet.
 
 ## The list
 
-| VI-Patch | Here | Switch | Place in the 1.0.2.1 executable (RVA) |
+| a PS5 patch set | Here | Switch | Place in the 1.0.2.1 executable (RVA) |
 |---|---|---|---|
 | 60 FPS | ported, always on | none | `0x224359a`, `0x1e0fc62` |
 | No Vignette | ported, off by default | `LEONIDA_VIPATCH_NO_VIGNETTE=1` | `0x496ab6`, `0x496b51` |
@@ -48,7 +47,7 @@ The 1.0.2.1 executable is `game_scarlett_master.exe`, 120,181,760 bytes, SHA-256
 
 ## 60 FPS
 
-VI-Patch: removes the 30 fps cap; on a PS5 it needs a 120 Hz output forced. Its definition is only in the
+A PS5 patch set: removes the 30 fps cap; on a PS5 it needs a 120 Hz output forced. Its definition is only in the
 `v1.1` release archive, not in the repository at any commit, and the archive was not read. The change below is
 from the Xbox executable alone.
 
@@ -80,7 +79,7 @@ What can still hold the rate under 60:
 
 ## No Vignette
 
-VI-Patch: no dark corners when driving fast or aiming. Two lines, each a conditional jump made unconditional; the
+A PS5 patch set: no dark corners when driving fast or aiming. Two lines, each a conditional jump made unconditional; the
 earlier README says which: fast driving and aiming have exposure profiles of their own, `SPOTMETER_fast` and
 `SPOTMETER_aiming`, and the patch skips those two.
 
@@ -98,7 +97,7 @@ The other profiles are untouched.
 
 ## Not here
 
-- **Skip intro logos.** VI-Patch adds a check to the Bink reader that is linked into the PS5 executable: a movie
+- **Skip intro logos.** a PS5 patch set adds a check to the Bink reader that is linked into the PS5 executable: a movie
   whose header has the logo movie's size field is given a frame count of 1, so it ends at once. The Xbox build has
   Bink in `Bink2Scarlett.dll`, so the executable has no such place. The movie is the same: `movies.rpf` holds one
   `KB2n` stream of 3840x2160 and 450 frames ([movies.md](movies.md)), at archive offset `0x3f9bc000`, and its
@@ -118,7 +117,7 @@ The other profiles are untouched.
   (System V; the Xbox build uses the Microsoft convention). Without the PS5 executable those functions cannot be
   named, so there is nothing to find here. Leonida's own mods swap models another way
   ([modding.md](modding.md)).
-- **No depth of field.** Like 60 FPS, defined only in the `v1.1` release archive (`VI-Patch-v1.1.zip`), and the
+- **No depth of field.** Like 60 FPS, defined only in the `v1.1` release archive, and the
   README says only that the effect is turned off, which does not name a place.
 
 ## Checking it

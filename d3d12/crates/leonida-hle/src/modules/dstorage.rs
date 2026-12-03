@@ -634,11 +634,11 @@ fn scheduler() -> Option<&'static Scheduler> {
         })
         .as_ref()?;
     STARTED.call_once(|| {
-        // polaris-port, from readmet3xt-lab/foxhound (`VICTORY_DSTORAGE_WORKERS`,
-        // `VICTORY_DSTORAGE_PRIORITY`, GPL-3.0): as many workers as processors
+        // polaris-port (`VICTORY_DSTORAGE_WORKERS`,
+        // `VICTORY_DSTORAGE_PRIORITY`): as many workers as processors
         // (`LEONIDA_DSTORAGE_WORKERS=<n>`: that many), below normal priority
         // (`LEONIDA_DSTORAGE_PRIORITY=<-2..2>`, 0: normal, as before). While a scene streams in
-        // every worker unpacks at once; foxhound measured the threads a frame waits for standing
+        // every worker unpacks at once; another fork measured the threads a frame waits for standing
         // "woken, not running yet" for 9.5 ms of a 62 ms frame behind them. Below those threads
         // the workers take the processors no thread of the frame wants, which matters most on a
         // processor of few cores. The process runs above normal ([`crate::runtime`]), so they

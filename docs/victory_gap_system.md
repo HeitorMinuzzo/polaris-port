@@ -78,7 +78,7 @@ Status: **ported** (on this branch), **had** (Leonida already served it as VIcto
 
 | Piece | VIctory | Leonida before | Status |
 |---|---|---|---|
-| CPU instructions a PC may lack (`console_insn.rs`, `crash.rs`): CLZERO (and a whole clzero loop), CLWB (patched to NOPs), MONITORX/MWAITX, RDPRU, RDPID, SSE4a EXTRQ/INSERTQ | emulated from a vectored handler | none: an Intel host dies at the title's first CLZERO loop | **ported** (`src/console_insn.*`; decoder written from AMD's manual, not translated from VIctory's, which is XCL's GPL-2.0-only code; installed in main.cpp after load, mapped images only). Not needed on an AMD Zen 2+ host, which runs them natively |
+| CPU instructions a PC may lack (`console_insn.rs`, `crash.rs`): CLZERO (a whole clzero loop), CLWB (patched to NOPs), MONITORX/MWAITX, RDPRU, RDPID, SSE4a EXTRQ/INSERTQ | emulated from a vectored handler | none: an Intel host dies at the title's first CLZERO loop | **ported** (`src/console_insn.*`; decoder written from AMD's manual, not translated from VIctory's; installed in main.cpp after load, mapped images only). Not needed on an AMD Zen 2+ host, which runs them natively |
 | CLWB write-back loop fused (`crash.rs clwb_loop`) | one exception per loop | none | left: the CLWB site is patched to NOPs on its first fault, so the loop runs natively after that |
 | Unimplemented-import thunks (`thunks.rs`) | log and return | `registry.cpp` thunks with the log/fail/stop policy | had |
 | `/GA` static TLS rewrite (`tls.rs`) | thunk per `gs:[58h]` load | rewritten to a TlsAlloc slot (`pe_loader.cpp`) | had |

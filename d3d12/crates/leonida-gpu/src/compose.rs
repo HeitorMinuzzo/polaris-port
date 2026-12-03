@@ -47,7 +47,6 @@ float3 sharpened(float2 uv) {
 // saturate() makes a NaN 0, which showed as black specks and a black sun where the upscaler or frame generation
 // handed one over (sun glints on water). Here a NaN becomes 1, +infinity 1, a negative value and -infinity 0. The
 // test is on the bits: the compiler may fold x != x or isnan() away.
-// From aki-gta6/aki-runtime 33c21b9 (Aki-Developer), GPL-3.0.
 float clean1(float x) {
 #if CLEAN
     return (asuint(x) & 0x7FFFFFFFu) > 0x7F800000u ? 1.0 : saturate(x);

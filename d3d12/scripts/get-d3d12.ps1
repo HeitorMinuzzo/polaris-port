@@ -1,4 +1,3 @@
-# From trustno1-coder/VIctory-NVIDIA (GPL-3.0-or-later), scripts/get-d3d12.ps1 of v2026.11.27.9.
 # Fetches Microsoft's newer Direct3D 12 runtime (the D3D12 Agility SDK, D3D12Core.dll, from Microsoft's own
 # NuGet package Microsoft.Direct3D.D3D12, about 22 MB) into a D3D12 folder: by default the one beside
 # target\diag\leonida.exe, the build scripts\play-nvidia.ps1 runs; -To names another. Windows 10's own Direct3D 12

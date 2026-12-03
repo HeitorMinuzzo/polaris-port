@@ -3,7 +3,7 @@
 // A GDK title links XUserAddAsync, XUserGetId, XUserGetGamertag and the rest statically (xgameruntime.lib); each of
 // those thunks asks QueryApiImpl for XUserImpl and calls one slot with the function's own arguments after `this`
 // (docs/runtime_imports.md, "Run-time loaded modules"; xgameruntime.cpp serves the other classes the same way).
-// The class and interface ids and the slot order are xodus-gaming/xgameruntime-docs' "Layout" lists (GPL-3.0; facts
+// The class and interface ids and the slot order are the public runtime docs' "Layout" lists (facts
 // only, nothing copied). Signatures, enum values and error codes follow Microsoft's public GDK reference
 // (learn.microsoft.com/gaming/gdk, XUser and Error Codes pages). No GDK header or library code is used.
 //

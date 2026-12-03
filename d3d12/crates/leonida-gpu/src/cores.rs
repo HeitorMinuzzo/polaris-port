@@ -1,6 +1,6 @@
 //! Which processors our own threads run on, where a processor has two kinds
-//! of cores. `cpu_sets` and `keep_on_fast_cores` are fxceless/victory-fork's
-//! (`framelog.rs`, commit 0b0074e0, GPL-3.0-or-later, as this).
+//! of cores. `cpu_sets` and `keep_on_fast_cores` are another fork's
+//! (`framelog.rs`, commit 0b0074e0).
 
 /// The system's processor sets of group 0: each one's id and its efficiency
 /// class (higher is faster).
@@ -101,8 +101,7 @@ fn ask(what: &str, from: u32) {
 /// (A thread that translates a list in the line while the submitting thread
 /// stands runs above normal too, until it leaves it: `crate::list::thin::hurry_on`.)
 ///
-/// Ported from trustno1-coder/VIctory-NVIDIA 80c70b7 (Indy2l, pull request
-/// #22, after readmet3xt-lab's 002cf4a; GPL-3.0, as this). On a processor
+/// #22). On a processor
 /// with six cores (i5-12400F, 12 threads; this PC's 7600X has six too) the
 /// title's threads and eight translating lists kept every core busy, and the
 /// submitting thread (above normal since `queue::behind`) stood waiting for

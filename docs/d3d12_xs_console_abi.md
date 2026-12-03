@@ -274,7 +274,7 @@ The runtime's model:
   At device loss every gate goes. Each release is logged with the gate, its queue, the wait (address, comparison,
   reference, memory) and the reason; a released wait is then watched for 10 s and, if memory meets it, counted and
   logged with how much later (`met after release`). The periodic `list values so far` line counts gates held, met and
-  released unmet by reason, and names the oldest gate still held. The rule follows VIctory-Belobug-AMD's queue line
+  released unmet by reason, and names the oldest gate still held. The rule follows another fork's queue line
   (`crates/victory-gpu/src/queue/behind.rs` `step`, `queue.rs` `release_held`: a held wait is forced only at a present
   with nothing else runnable). The fixed 200 ms timeout (`LEONIDA_VALUE_WAIT_TIMEOUT_MS`) and its 4 ms demotions are
   gone: at the slow frames of a Linux world run (seconds a frame), 14-63 gates per run timed out with memory one

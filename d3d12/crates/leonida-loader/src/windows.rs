@@ -113,7 +113,7 @@ pub fn load(prepared: &PreparedImage, dir: &Path) -> Result<LoadedImage> {
     if stepped > 0 {
         tracing::info!(places = stepped, "game step ({})", crate::hooks::MAX_STEP_ENV);
     }
-    // Leonida: the game patches after VI-Patch (`vipatch.rs`, docs/vi_patch.md), for the title's executable
+    // Leonida: the game patches (`vipatch.rs`, docs/vi_patch.md), for the title's executable
     // only (its DLLs come here too): 60 frames a second always, the others by their switches.
     if !loaded.info.is_dll() {
         // SAFETY: just mapped, and no title code has run.
@@ -123,7 +123,7 @@ pub fn load(prepared: &PreparedImage, dir: &Path) -> Result<LoadedImage> {
             "game patches: places changed (60 fps always; {}=1)",
             crate::vipatch::NO_VIGNETTE_ENV
         );
-        // Polaris (after bymsec/victory-rx580): byte patches from LEONIDA_PATCH, each checked against its bytes.
+        // Polaris: byte patches from LEONIDA_PATCH, each checked against its bytes.
         // SAFETY: just mapped, and no title code has run.
         let patched = unsafe { crate::hooks::byte_patches(loaded.base(), loaded.info.size_of_image as usize) };
         if patched > 0 {

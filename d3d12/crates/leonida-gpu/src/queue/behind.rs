@@ -1,8 +1,7 @@
 //! Submissions prepared and sent by a thread of ours, in order, instead of by
 //! the thread of the title that submits them (`LEONIDA_ASYNC_SUBMIT=1`).
 //!
-//! The idea and the argument are fxceless/victory-fork's, commit f85101b6
-//! (GPL-3.0-or-later, as this): a profile had the title's render thread inside
+//! A profile had the title's render thread inside
 //! `queue::execute` for 202 of 292 ms of a frame while its recording threads
 //! and the card stood idle, and the title does nothing with the result of that
 //! work: it only has to be done before the lists run, in order. (Here, at
@@ -483,8 +482,7 @@ enum Job {
 }
 
 /// Since the last line: how long presents stood in the line from the title's call to ours (microseconds, summed),
-/// the longest, and how many: the latency the line adds between the title and the screen. After
-/// voidopcode/vilocity c04fdd7 (GPL-3.0), which measures the same from its title's present to its own.
+/// the longest, and how many: the latency the line adds between the title and the screen. Which measures the same from its title's present to its own.
 static PRESENT_WAIT: [AtomicU64; 3] = [const { AtomicU64::new(0) }; 3];
 
 // SAFETY: D3D12 objects are free-threaded; a job is touched by whoever put it

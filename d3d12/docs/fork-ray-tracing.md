@@ -10,9 +10,7 @@ for next to nothing (below).
 
 In place of `LEONIDA_BVH_BUILDER=1`, on a card with DXR 1.1 (on any other the switch does nothing: the title keeps its
 own `XboxBvhBuilder.dll`, the translator its software walk, and the log says so; `-HardwareRT` of the play scripts, the launcher's
-"Hardware ray tracing" box, or the F1 menu's HARDWARE RAY TRACING (TRIAL)). Taken from
-trustno1-coder/VIctory-NVIDIA (its #3706; from Leslie-d-a/VIctory-NVIDIA-HWRT 61e389e0 and 5f55bca8, original by
-dakisback2 ecc49d5b and 72f8316a), GPL-3.0, and fitted to this tree:
+"Hardware ray tracing" box, or the F1 menu's HARDWARE RAY TRACING (TRIAL)). (its #3706), and fitted to this tree:
 
 - the title's `XboxBvhBuilder.dll` is ours (`leonida-hle` `xboxbvh.rs`): its calls become host DXR 1.1 bottom and
   top levels keyed by the console structure's address (`leonida-gpu` `hwrt.rs`), with refits, a scratch pool, the
@@ -32,7 +30,7 @@ dakisback2 ecc49d5b and 72f8316a), GPL-3.0, and fitted to this tree:
 
 `LEONIDA_HW_RT_REFIT=0` builds dynamic bottom levels whole every time; `LEONIDA_HW_RT_WHY=1` (`=2`: more) logs why
 a loop is not lifted; `LEONIDA_HW_RT_LIFT=0` keeps the structure work and lifts no loop (every ray misses).
-`LEONIDA_HW_RT_COPY_BACK=1` copies every shader write back to title memory, as VIctory-NVIDIA does with it (there,
+`LEONIDA_HW_RT_COPY_BACK=1` copies every shader write back to title memory, as another fork does with it (there,
 with writes left on the card, the lighting swapped between two states). Off here: with it on, textures stretched
 and flickered and the frame spent 30 to 45 ms copying back (below).
 
@@ -207,8 +205,7 @@ directional value; each pixel takes it between the points by depth, with its
 normal and a shade in creases. So level and tint follow the hour, the room and
 its lamps. What the program left counts up to four times the estimate.
 
-Where it can be put, and the crease shade, are beloooo's (VIctory-Belobug-AMD
-06031237, 4f45ab88, cd9f78ce); `LEONIDA_AMBIENT=constant:<level>` is that
+Where it can be put, and the crease shade, are beloooo's; `LEONIDA_AMBIENT=constant:<level>` is that
 fork's constant.
 
 | variable | does |
@@ -217,9 +214,9 @@ fork's constant.
 | `LEONIDA_AMBIENT=constant:<level>` | the same light everywhere |
 | `LEONIDA_AMBIENT_SHADE=<strength>,<metres>` | the creases (1,0.6) |
 | `LEONIDA_AMBIENT_AIR=<multiple>` | what the air scatters is bounded by a multiple of the light around (off: the brown veil in the day room stays with it, light-14) |
-| `LEONIDA_AMBIENT_TRUE_DEPTH=1` | the resolve's depth is looked for at table offset 688 first (off: 464 alone). edsuuu/VI-BR-PORT 783b2e1 read off `CS_ScreenProbes_TemporalResolve_ReflectiveCaustics` (`34fb51b8a0312e82`) that 464 is its stencil plane and 688 its depth. Not tried in the game |
-| (always) | where the view at 464 is the stencil plane, the depth plane of the same texture that the same dispatch reads elsewhere is taken (TaynanGT's 292adb5a8 in Fayberr/Victory-United). Before it, every run of 2026-11-27 07:27 on logged "missing depth SRV" for the resolve and never ran its stand-in: rooms lit by bounced light (Jason's house, every interior away from windows and lamps) kept the title's ray-less black |
-| `LEONIDA_AMBIENT_FLOOR=<level>` | the estimate is at least that warm fill, shaded in creases (unset or 0: no floor). DoubleGhosty/cool_fox 98c3333 (`VICTORY_AMBIENT_FLOOR`, 0.4) |
+| `LEONIDA_AMBIENT_TRUE_DEPTH=1` | the resolve's depth is looked for at table offset 688 first (off: 464 alone). another fork read off `CS_ScreenProbes_TemporalResolve_ReflectiveCaustics` that 464 is its stencil plane and 688 its depth. Not tried in the game |
+| (always) | where the view at 464 is the stencil plane, the depth plane of the same texture that the same dispatch reads elsewhere is taken. Before it, every run of 2026-11-27 07:27 on logged "missing depth SRV" for the resolve and never ran its stand-in: rooms lit by bounced light (Jason's house, every interior away from windows and lamps) kept the title's ray-less black |
+| `LEONIDA_AMBIENT_FLOOR=<level>` | the estimate is at least that warm fill, shaded in creases (unset or 0: no floor). another fork (`VICTORY_AMBIENT_FLOOR`, 0.4) |
 
 It is off while the builder runs.
 

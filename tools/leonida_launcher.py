@@ -455,9 +455,8 @@ the game: you build it from a copy you own, and nothing goes online.
 Built on the work of others (full credits in d3d12/README.md):
   - VIctory by Marvisak and its contributors: the loader, the runtime services, the Direct3D 12 back end, the shader \
 recompiler
-  - avatarmanz/VIctory-7900XTX, the fork this one started from
-  - fxceless/victory-fork, DexNom/VIctory, Belobug/VIctory-Belobug-AMD, FQY55kai/ZJOU-VICTORY, myokex/victory-amd, \
-and the people named in d3d12/README.md
+  - Leonida (ProjectLeonida/mandy), the project this one is a fork of
+  - Simo (@Nharzallah): the emulated mesh shader code, on EduBertozzi's design
   - NVIDIA's DLSS and Streamline, which you fetch yourself under NVIDIA's own licences
 
 Licence: GPL-3.0-or-later (the LICENSE file in the repository). The launcher is part of it."""

@@ -65,8 +65,7 @@ pub(crate) struct Staging {
     /// The staging buffer's bytes (counted in `STAGED` while it lives).
     bytes: u64,
     memory: *const u8,
-    /// Whether the guard may stand for a hash of this texture (LOCAL,
-    /// fxceless #489): not for a video's picture planes, which the decoder
+    /// Whether the guard may stand for a hash of this texture (LOCAL): not for a video's picture planes, which the decoder
     /// writes through another view of the same pages.
     guard_view: bool,
     last: Mutex<Last>,
@@ -139,8 +138,7 @@ fn partial_due(at: Option<u64>, frame: u64, written: bool) -> bool {
 /// Whether a write the guards see makes a partly mapped texture read again
 /// the next frame ([`partial_due`]; `LEONIDA_PARTIAL_WRITTEN=0`: every 30th
 /// frame only, as before; `LEONIDA_AB` can turn it while the title runs).
-/// After trustno1-coder/VIctory-NVIDIA dbba4ad7 (101Leafy, GPL-3.0, as this),
-/// where it is off by default and was always on on 101Leafy's own branch.
+/// Where it is off by default and was always on own branch.
 fn partial_written() -> bool {
     crate::toggled!("LEONIDA_PARTIAL_WRITTEN")
 }
@@ -187,7 +185,7 @@ fn hot_textures() -> bool {
 /// start it over; so a write the guard misses to a quiet texture shows at most
 /// `N` turns later than without it (128 frames with 16 and turns of 8), and
 /// everything the guard sees is read at once, as before.
-/// After kylepelham/El1xr d9fc89a4 (`VICTORY_TEXTURE_HASH_BACKOFF`, GPL-3.0).
+/// (`VICTORY_TEXTURE_HASH_BACKOFF`).
 fn hash_backoff() -> bool {
     crate::asked!("LEONIDA_TEXTURE_HASH_BACKOFF")
 }
@@ -1264,8 +1262,7 @@ fn written_by_another(resource: usize, list: usize) -> bool {
 
 /// The textures in use, by where their memory starts, for `LEONIDA_STREAM_BOUND`
 /// ([`crate::shadow::stream_bound`]): (start, resource), and each resource's start. Kept
-/// only with the switch. polaris-port: from readmet3xt-lab/foxhound, itself VIctory-SandBar
-/// e4142045 (SandBar-developer); GPL-3.0.
+/// only with the switch. polaris-port, from another fork.
 /// (Read on every root view a program streams through, by all recording threads: a
 /// read-write lock, written only when a texture comes or goes.)
 #[allow(clippy::type_complexity)]
@@ -1725,7 +1722,7 @@ pub(crate) fn upload_from(list: &HostList, resource: This, first: u32) {
 /// texture's memory is done there (`LEONIDA_PRELUDE_UPLOAD=0`: by the list
 /// itself, where it was recorded, as before).
 ///
-/// From Belobug/VIctory-Belobug-AMD 5d6bd84 (GPL-3.0, as this). A list
+/// A list
 /// recorded the copy only if the staging buffer had been detiled since the
 /// last one; the check that detiles it runs at submission. What that check
 /// found changed was therefore copied by the next list recorded after it: a
@@ -1759,9 +1756,7 @@ pub(crate) fn prelude_upload() -> bool {
 /// `LEONIDA_UPLOAD_GUARD=0`: made, as before; `LEONIDA_AB` can turn it while
 /// the title runs, the writes are noted either way).
 ///
-/// After trustno1-coder/VIctory-NVIDIA e530c003 (aventureroestelar-source),
-/// with the check where 3f6ba011 (Ahyildiz) makes its own, at the prelude's
-/// claim (both GPL-3.0, as this). The title records its lists on several
+/// As another fork has it, with the check at the prelude's claim. The title records its lists on several
 /// threads: a list recorded a moment before the one with the decoration
 /// bake's copy into a character's make-up or stubble texture holds an upload
 /// of that texture from title memory, which the copy never reached (the
@@ -1819,7 +1814,7 @@ pub(crate) struct Upload {
 /// The copy is then the caller's, and the buffer counts as copied.
 fn claim_upload(uploaded: &std::sync::atomic::AtomicBool, dirty: &std::sync::atomic::AtomicBool) -> Option<bool> {
     use std::sync::atomic::Ordering::{AcqRel, Acquire};
-    // After XaviFortes/VIctory-RDNA a5886a0 (GPL-3.0): a staging buffer that
+    // A staging buffer that
     // was uploaded and is clean needs no atomic writes at each list that
     // samples it; the two swaps below bounce the cache line between the cores
     // of the submitting threads. A change after the load is claimed by the
@@ -2684,11 +2679,8 @@ pub(crate) fn staged_memory(resource: This) -> Option<(u64, u64)> {
 /// How many only the spread places find is counted when this is on
 /// ([`spread_alone`]).
 ///
-/// The same hole other forks closed their way: the start of every level
-/// (fxceless/victory-fork #559 by NickJBc, in Fayberr/Victory-United
-/// 262625e3), or all of a texture of up to 4 MiB whose pages the title has
-/// at another address too (kitty-core/Kitty6 ae3cce8, in LoverCatys/ruff-lab
-/// d843417: "black and blocky" faces and hair), both GPL-3.0; neither is
+/// The same hole other forks closed their way: the start of every level, or all of a texture of up to 4 MiB whose pages the title has
+/// at another address too, both; neither is
 /// ported, this reads less than the second and more evenly than the first.
 ///
 /// Off unless asked for, as it has not run in the title yet. A look then
@@ -2954,8 +2946,7 @@ fn committed_by_query(at: *const u8, len: usize) -> bool {
 /// there. A streaming texture's first resident level can lie in the middle
 /// of its memory, with neither its first nor its last page mapped yet: then
 /// the host's regions are walked (one query a region, a few for a texture
-/// that is away), so the pages between are counted. After TaynanGT's fix in
-/// TaynanGT/Vice-Tay (af7a9ed).
+/// that is away), so the pages between are counted.
 pub(crate) fn mapped_bytes(at: *const u8, len: usize) -> u64 {
     use windows_sys::Win32::System::Memory::{MEM_COMMIT, MEMORY_BASIC_INFORMATION, PAGE_GUARD, PAGE_NOACCESS, VirtualQuery};
     if len == 0 {
@@ -3048,7 +3039,7 @@ fn staging(resource: This, copy: &crate::resource::HostTexture, first: u32) -> O
     let host = host()?;
     // SAFETY: a live resource.
     let d = unsafe { texture.GetDesc() };
-    // LOCAL (fxceless #489, "Fix stale frames in the opening video"): the
+    // LOCAL ("Fix stale frames in the opening video"): the
     // software-decoded movie's planes are linear single-level R8 textures
     // the decoder can write through another view of the same pages, which
     // the guard on the sampled view does not see: with a hash every eighth
@@ -3178,7 +3169,6 @@ mod prelude_upload_tests {
         assert!(!direct_pair(42, 28));
     }
 
-    /// (After the tests of Belobug/VIctory-Belobug-AMD 5d6bd84.)
     #[test]
     fn a_buffer_is_copied_when_it_never_was_and_when_it_was_detiled_since() {
         let uploaded = AtomicBool::new(false);
@@ -3535,8 +3525,7 @@ mod title_memory_tests {
     /// A streamed texture whose first and last pages are not mapped can
     /// still have readable pages between them (its first resident level
     /// need not lie at the start of its memory): they are counted, and a
-    /// page committed but not readable is not. After TaynanGT's fix in
-    /// TaynanGT/Vice-Tay (af7a9ed).
+    /// page committed but not readable is not.
     #[test]
     fn mapped_bytes_counts_readable_pages_between_unmapped_ends() {
         use windows_sys::Win32::System::Memory::{MEM_COMMIT, MEM_RELEASE, MEM_RESERVE, PAGE_NOACCESS, PAGE_READWRITE, VirtualAlloc, VirtualFree};

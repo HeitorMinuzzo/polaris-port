@@ -7,8 +7,7 @@ right) and tiled lighting (top left, bottom left, top right) and the third one, 
 the fourth corner and integer outputs kept from the first vertex, both triangles led by the first vertex and turned
 as the title's; the triangles that stay triangles (w unequal or not positive, no corner, two vertices in one place);
 clip distances, glslang's gl_PerVertex block, the cache per output signature and the refusals. spirv-val, on PATH or
-in VULKAN_SDK, checks every module. The rule is VIctory's (GPL-3.0-or-later, Marvisak and contributors, DexNom fork;
-victory/crates/victory-shader/src/emit/rect.rs).
+in VULKAN_SDK, checks every module. The rule is VIctory's (Marvisak and contributors; victory/crates/victory-shader/src/emit/rect.rs).
 
 Standard library only; no GPU, no game data. LEONIDA_RECT_LIST_GS_TOOL names the built rect_list_gs_tool (ctest's
 rect_list_gs sets it); without it the tool is looked for under runtime/build*/, and the tests skip when there is none.

@@ -329,8 +329,7 @@ fn store_these(dir: &Path, these: &str) -> Result<()> {
 /// switches passed it over for good and the run made it in play, with the driver's
 /// background compile behind it. Asking again costs no compile where it is refused again.
 ///
-/// From trustno1-coder/VIctory-NVIDIA 5ed66db (Yorivel; there a cherry-pick of 4f2be38),
-/// GPL-3.0. Its numbers, on an RTX 4090 with ray tracing: about 670 pipelines "being made"
+/// Another fork's numbers, on an RTX 4090 with ray tracing: about 670 pipelines "being made"
 /// in a run's first minutes and frames of 3 to 10 s while the D3D background threads
 /// compiled. Not measured here.
 fn done_all() -> bool {

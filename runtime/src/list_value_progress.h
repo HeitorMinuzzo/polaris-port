@@ -21,7 +21,7 @@
 // oldest gate whose wait no held write could meet ("root"); a gate whose writer is held behind another queue's root
 // waits for that root, so the chain unwinds in order. Device loss and the end of the process are handled by the pump.
 //
-// The release rule follows VIctory-Belobug-AMD (GPL-3.0-or-later): crates/victory-gpu/src/queue/behind.rs, `step`
+// The release rule follows another fork: crates/victory-gpu/src/queue/behind.rs, `step`
 // (a held wait is forced only when a present is in the line and nothing else can run) and
 // crates/victory-gpu/src/queue.rs, `release_held` ("a wait is not kept across frames"). Written anew for this
 // runtime's queues; no code is copied.

@@ -57,7 +57,7 @@ pub(crate) fn on() -> bool {
 /// not landed; the default), 2 (landed too). `LEONIDA_AB` can turn it between
 /// 0 and 1 while the title runs.
 ///
-/// Leonida: on since 2026-11-29, as aki-gta6/aki-runtime 975f161 turned its own
+/// Leonida: on since 2026-11-29, as another fork turned its own
 /// on for skinned characters' torn and flashing triangles (a refresh had put
 /// title memory's older bytes over what the skinning passes wrote). Here
 /// (Series X, RTX 4060 Ti, standing, in turns of 4 s, 87 phases in 19 views)

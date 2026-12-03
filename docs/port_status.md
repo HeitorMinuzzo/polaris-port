@@ -5,7 +5,7 @@ shims and the D3D12.X-on-Vulkan layer) is what runs the title, and its shader
 pipeline (`tools/rdna2spirv.py`, RDNA2 → SPIR-V) is what translates the
 shaders. The game renders through **Vulkan**.
 
-DexNom/VIctory (Rust, host Direct3D 12) already runs the title past boot. It is
+Another fork (Rust, host Direct3D 12) already runs the title past boot. It is
 kept in this repository as a git subtree under `victory/` **only as the source
 of patches**: what it learned about the title (loader, system calls, memory
 model, GPU behaviour, shader rules) is ported into Leonida's code. Its runtime
@@ -20,8 +20,8 @@ work folders outside the repository (`G:\gta6port` on the test machine).
 | Path | What |
 |---|---|
 | `runtime/`, `tools/`, `make_game.py`, `Build.bat` | Leonida: the product |
-| `victory/` | DexNom/VIctory subtree with full history (historical patch source; superseded by `d3d12/`) |
-| remote `victory7900` | avatarmanz/VIctory-7900XTX, a second patch source (fetch only, not merged: it diverges from DexNom's line, 408 commits ahead and 334 behind at the time of adding; much of its recent work is frame time). Polled every 15 minutes in the background. Port from it commit by commit (`git show victory7900/main:<path>`) |
+| `victory/` | another fork subtree with full history (historical patch source; superseded by `d3d12/`) |
+| remote `victory7900` | another fork, a second patch source (fetch only, 408 commits ahead and 334 behind at the time of adding; much of its recent work is frame time). Polled every 15 minutes in the background. Port from it commit by commit (`git show victory7900/main:<path>`) |
 | `tools/victory_saves.py` | Converts a VIctory data folder's saves and local storage into gta6rt's layout, so a save made under VIctory skips the first-boot screens |
 
 ## Test machine
@@ -285,7 +285,7 @@ saves), made under VIctory, is kept outside the repository:
 
 - `victory/`: the stand-in pad command file (`VICTORY_MOVEMENT_FILE`) takes
   every key of the stand-in pad's table, so menus can be driven by a script;
-  the user-facing name is Leonida instead of DexNom Runtime.
+  the user-facing name is Leonida instead of another fork Runtime.
 
 ## Pipelines off the title's thread (`port/pipelines`)
 

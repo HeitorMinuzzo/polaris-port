@@ -202,10 +202,8 @@ thread_local! {
 /// `LEONIDA_EARLY_DEPTH=1` (off unless asked for): a pixel program whose
 /// console code tests depth and stencil before it runs
 /// ([`DEPTH_BEFORE_SHADER`]) gets D3D12's early depth-stencil test too (the
-/// DXIL shader flag ForceEarlyDepthStencil). After
-/// trustno1-coder/VIctory-NVIDIA 41b4a05 (GPL-3.0; a hand port, with its
-/// counts); myokex's c3723f3 in proneonn/Vertex and kitty-core/Kitty6's in
-/// LoverCatys/ruff-lab 4b5856a declare the same flag.
+/// DXIL shader flag ForceEarlyDepthStencil). (a hand port, with its
+/// counts); another fork's declare the same flag.
 ///
 /// Without it the host tests after the program wherever the program writes
 /// to unordered views or discards, and those writes land for pixels the depth
@@ -219,11 +217,10 @@ thread_local! {
 /// small integer images (640x360 and 1280x720) and, but for the particles',
 /// two of the picture's size, one of which `PS_AlphaVelocityDepthResolve`
 /// then reads to write the scene's depth and motion vectors with the depth
-/// test "always" (the nearest transparent depth and its motion, as trustno1
-/// read it). Glass behind a wall so gives the wall's pixels the depth of what
+/// test "always" (the nearest transparent depth and its motion). Glass behind a wall so gives the wall's pixels the depth of what
 /// is behind them, for everything that reads depth afterwards (fog,
 /// reflections, the upscaler), and marks the wall in the small images.
-/// trustno1 measured 13.7% of a frame's transparent texels behind the opaque
+/// another fork measured 13.7% of a frame's transparent texels behind the opaque
 /// depth. Expected to be the black squares at a glass door's foot; not
 /// confirmed in a run yet.
 ///
@@ -323,9 +320,7 @@ thread_local! {
 /// title's `XboxBvhBuilder` calls (`leonida-gpu` `hwrt.rs`) and reads this
 /// same variable (`leonida_gpu::hwrt::requested`). Not with
 /// `LEONIDA_BVH_BUILDER=1` (the host keeps hardware RT and says so). Part of
-/// the translation: the shader cache keys on it. (Ported from
-/// Leslie-d-a/VIctory-NVIDIA-HWRT 570a7f7c/61e389e0; original by dakisback2
-/// 85b0b11b, ecc49d5b and 72f8316a.)
+/// the translation: the shader cache keys on it.
 /// Whether a ray's node test misses every node (`lower/intersect.rs`
 /// `bvh_miss`): always with [`hw_rt`], else `LEONIDA_BVH_MISS=1` while the
 /// title's builder is off. Part of the translation: the shader cache keys on it.
@@ -475,7 +470,6 @@ pub fn rdna_float() -> u32 {
 /// Never [`rdna::FRACT`] (hosts that give 1.0). `LEONIDA_HOST_FLOAT`: a set of those bits (decimal or `0x`
 /// hex); unset: [`HOST_FLOAT_DEFAULT`], `0` none (the forms spelled out for every host, as before).
 ///
-/// After KyleS98/VIctory-Neo e23accf, from readmet3xt-lab/foxhound 9b11fac5 (`VICTORY_HOST_FLOAT`, GPL-3.0).
 /// Its measurements: on an RTX 4070 SUPER, replays of the night drive where some programs ran several times
 /// slower in the spelled-out forms (a gather of local lights 5.0 -> 1.2 ms, a tiled lighting pass 4.1 -> 0.2,
 /// the title's pipelines 50.7 -> 40.3 ms in one replay; the cost of the old forms followed where the system
@@ -574,8 +568,7 @@ pub fn translation_fingerprint() -> Vec<u8> {
 ///   on its own where that is the allocation idiom), the paired form is tried, before the exact
 ///   forms that cost group barriers and before each half-wave is given results of its own
 ///   (`local waves (APPROXIMATE)`: a tile-wide result becomes two half-tile ones). An exact form
-///   then stands where an approximate one did: aki-gta6/aki-runtime fe9c736 (Aki-Developer,
-///   GPL-3.0) tries the paired form there by default, and about 30 of the title's programs take
+///   then stands where an approximate one did: another fork tries the paired form there by default, and about 30 of the title's programs take
 ///   it on a 32-lane card. Not the default here until it has run in the game: this tree's paired
 ///   form of the water's programs still draws blocks, and unlike theirs it takes 32-bit float
 ///   sums in the host's order (`paired.rs`, `paired_shape`).
@@ -584,7 +577,7 @@ pub fn translation_fingerprint() -> Vec<u8> {
 /// - `0`: never.
 ///
 /// Part of the translation: the shader cache keys on it ([`translation_fingerprint`]).
-/// From TaynanGT/Vice-Tay 5e588e8 (GPL-3.0), whose `VICTORY_WAVE_PAIRS_ONLY` names programs by
+/// Whose `VICTORY_WAVE_PAIRS_ONLY` names programs by
 /// hash instead.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PairedLanes {
@@ -660,8 +653,7 @@ pub(super) fn lds_unbounded() -> bool {
 /// `shader_cache`: the lists `LEONIDA_PAIRED_FOR` and `LEONIDA_WAVE_WIDE_FOR`); the translator
 /// reads no switch for it, so the other programs' translations stay as they are.
 ///
-/// After edsuuu/VI-BR-PORT 7318dee, 1fa0ed1 and cf3394b (edsuuu; `VICTORY_WAVE_WIDE_FOR`,
-/// `VICTORY_WAVE_PAIRED_FOR`), GPL-3.0. The paired form itself is this tree's
+/// (`VICTORY_WAVE_WIDE_FOR`, `VICTORY_WAVE_PAIRED_FOR`) The paired form itself is this tree's
 /// ([`PairedLanes`]), not theirs.
 pub fn with_forms_for<R>(forms: FormsFor, f: impl FnOnce() -> R) -> R {
     /// Puts the thread's choice back, also when `f` panics (a pipeline's build is caught and
@@ -863,7 +855,7 @@ pub fn emit(
     // takes it before its own translation, also one that translates as it is: split into
     // 32-lane halves, the decal heap's block movers (`CS_DefragHeap_Defrag` and the others) copy
     // overlapping blocks of 1 KB, one half storing over what the other has not read yet (white
-    // blotches; voidopcode/vilocity add4873). Refused, it goes the usual way.
+    // blotches). Refused, it goes the usual way.
     let named = FORMS_FOR.get();
     let paired_tried = named.paired_first && native.stage == HwStage::Cs && native.wave64 && lower::host_max_wave() == 32;
     if paired_tried {
@@ -1362,9 +1354,7 @@ fn widen(
 /// program of the structure builder (spilled; its dispatches are counted in threads), a group
 /// that does not fill its console waves, LDS operations other than dword reads, writes and
 /// order-free atomics, and a group of several console waves whose host waves would have to meet
-/// at a barrier after they went their own ways (a barrier needs every wave of the group). From
-/// TaynanGT/Vice-Tay 5e588e8 (GPL-3.0; Geckomacabre and fxceless, after ByFxbian's
-/// fxceless/victory-fork #1397, PiloteCode #854 and darkworldhm 840243e2).
+/// at a barrier after they went their own ways (a barrier needs every wave of the group).
 ///
 /// A group of several console waves takes it too where they meet only at barriers each wave
 /// passes once whichever way it goes ([`barriers_on_every_way`]): the decal heap's relocations
@@ -1453,7 +1443,7 @@ fn paired(
 /// block holding one lies on every way from the entry to every end (it dominates each reachable
 /// end) and in no loop. The paired form's host waves, one per console wave, then meet there as
 /// the console's waves do, though each walks its own loops between them (the decal heap's
-/// `CS_DefragHeap_ComputeRelocations`). After voidopcode/vilocity add4873 (GPL-3.0-or-later).
+/// `CS_DefragHeap_ComputeRelocations`).
 fn barriers_on_every_way(p: &ir::Program) -> bool {
     let n = p.blocks.len();
     let barriers: Vec<usize> =
@@ -1562,9 +1552,8 @@ thread_local! {
 /// `CS_MaterialTilesInitial` has no loop and `CS_MaterialTiles` only loops on scalars:
 /// neither changes with this.
 ///
-/// From trustno1-coder/VIctory-NVIDIA 64d4931 (trustno1-coder, GPL-3.0), which has it from
-/// readmet3xt-lab's foxhound 0.2.0-pre.3 (`VICTORY_LOOPS_WAVE`, on there). With the
-/// correction of voidopcode/vilocity 5ad1fd3 (voidopcode, GPL-3.0): a retranslation that
+/// As another fork has it (`VICTORY_LOOPS_WAVE`, on there), with its
+/// correction: a retranslation that
 /// still needs 64 lanes on a host of 32 is not taken, so that the first one's needs reach
 /// [`widen`]. Not taken from either: the pair meetings of host waves, the LDS set-up by the
 /// group's first thread (here: `lds_init`), LDS atomics in loops without a meeting, LDS
@@ -1660,7 +1649,6 @@ fn emit_program_plain(
             _ => 0,
         };
     }
-    // (DexNom/VIctory 5f4c3df4.)
     if native.stage == HwStage::Vs
         && let Some(psv) = c.part(FourCC::PSV0)
     {
@@ -2140,8 +2128,7 @@ mod tests {
 
     /// Which pixel programs keep the console's early depth test: those whose
     /// `DB_SHADER_CONTROL` asks for it and that write neither depth nor
-    /// stencil, with the switch on. (After trustno1-coder/VIctory-NVIDIA
-    /// 41b4a05, GPL-3.0.)
+    /// stencil, with the switch on.
     #[test]
     fn early_depth_is_given_where_the_console_tests_before_the_program() {
         let el = |kind| SigElement {
@@ -2869,7 +2856,6 @@ mod tests {
     /// mesh program as the title draws its fading levels of detail: with `SV_Position` in its
     /// signature and without (the translation then adds one). Complementary masks cover every
     /// pixel once. On the card and on WARP, where they have mesh shaders.
-    /// From trustno1-coder/VIctory-NVIDIA 0938dd9 (GPL-3.0-or-later).
     #[test]
     #[cfg(windows)]
     fn a_pixel_mask_draws_only_its_pixels_of_each_quad() {
@@ -4116,7 +4102,7 @@ mod barycentric_tests {
     }
 
     /// The colour a pixel program writes is held to the console's HDR range unless
-    /// `LEONIDA_HDR_CLAMP=0` (`Lower::clamp_hdr`, after aki-runtime 01f6f31): the program with
+    /// `LEONIDA_HDR_CLAMP=0` (`Lower::clamp_hdr`): the program with
     /// the bounds is another, longer one, and both are valid.
     #[test]
     fn a_pixel_colour_output_is_held_to_the_consoles_hdr_range() {
@@ -4573,7 +4559,7 @@ mod barycentric_tests {
     /// vertex program that writes the position before its attribute (row 0) or after it (row 2),
     /// reading it from the row the vertex program writes it in ([`position_row`]), and draws the
     /// attribute in the pixels of each quad the mask keeps. On the card and on WARP. (In a row
-    /// after its own instead, as trustno1-coder/VIctory-NVIDIA 0938dd9 has it, the pipeline with a
+    /// after its own instead, the pipeline with a
     /// vertex program that writes the position in row 0 was refused, E_INVALIDARG, by the default
     /// adapter of a PC with an RTX 4060 Ti, driver 616.64, 2026-11-28.)
     #[test]

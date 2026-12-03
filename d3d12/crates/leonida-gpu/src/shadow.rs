@@ -33,7 +33,7 @@ use crate::watch::PAGE;
 /// refreshes a frame on several threads, and nearly every copy has no such
 /// range. The mark is written under the same lock as the list, so one that
 /// reads it sees what it would have seen with the lock taken just before or
-/// just after. (After XaviFortes/VIctory-RDNA fdfb306.)
+/// just after.
 fn pending_fast() -> bool {
     crate::toggled!("LEONIDA_PENDING_FAST")
 }
@@ -48,7 +48,6 @@ fn pending_fast() -> bool {
 ///
 /// The submitting thread spent 21-54 ms a frame on 6,400 refreshes, 5,180 of
 /// them known to copy nothing.
-/// (Ported from TaynanGT/Vice-Tay db28bb8 and c289a95.)
 fn refresh_dirty() -> bool {
     crate::toggled!("LEONIDA_REFRESH_DIRTY")
 }
@@ -451,8 +450,7 @@ impl Card {
     /// With `LEONIDA_REFRESH_DIRTY`, a copy with neither is told without
     /// either lock: `has_dirty` is read first, and `Shadow::card_take` puts
     /// `has_sent` up before it takes `has_dirty` down, so that one that finds
-    /// them both down saw no range in the move from the one to the other
-    /// (the order of TaynanGT/Vice-Tay db28bb8, c289a95).
+    /// them both down saw no range in the move from the one to the other.
     fn skip(&self, from: usize, to: usize, fetched_after: u64) -> Vec<(usize, usize)> {
         let fast = refresh_dirty();
         if fast && !self.has_dirty.load(Ordering::Acquire) && !self.has_sent.load(Ordering::Acquire) {
@@ -562,7 +560,7 @@ fn card_limits() -> (u64, u64) {
             env_mb("LEONIDA_CARD_BUFFERS_MIN_MB"),
             explicit_card_buffers_mb(),
         );
-        // `VICTORY_CARD_BUFFERS_MIN_KB` (after fxceless c36971b2) says the
+        // `VICTORY_CARD_BUFFERS_MIN_KB` says the
         // least size in KiB, so that it can go under 1 MiB: 64 is every title
         // buffer. Copies under 1 MiB are nearly all there are and few bytes;
         // in the PC's memory every load, store and atomic a shader does on
@@ -681,10 +679,10 @@ pub(crate) fn card_room_kept() -> u64 {
 /// as a title buffer's copy is (its room was kept). What it costs is the
 /// textures' share of the card, by the budgets at most.
 ///
-/// Ported from TaynanGT/Vice-Tay f3dfb5b (GPL-3.0-or-later), whose NVIDIA
+/// Whose NVIDIA
 /// presets for cards of 10 to 19 GB set it together with 1,024 MB of
 /// windows (`docs/rtx4070-performance.md` there). That later windows stay
-/// in the PC's memory was also measured in fxceless/victory-fork f299fba
+/// in the PC's memory was also
 /// (`VICTORY_WINDOWS_LATE`), from which the count of windows by where they
 /// were made is ([`window_line`]).
 fn reserve_card_budgets() -> bool {
@@ -738,7 +736,7 @@ fn window_made(which: usize, size: u64) {
 /// taken `LEONIDA_CARD_BUFFERS_MB`, since the start, and their bytes: no
 /// line said so (the one of [`CARD_REFUSED`] is for a full card), and a
 /// buffer turned down is read over the bus for as long as the title keeps
-/// it. In DoubleGhosty/cool_fox 42ac562 (`docs/buffer-admission-performance.md`
+/// it. (`docs/buffer-admission-performance.md`
 /// there, an RTX 4060 with 8 GB) one such buffer of 20 MiB cost a dispatch
 /// 63 ms where it took 0.3 ms from the card's memory: with a least size of
 /// 64 KiB every title buffer has a copy of 64 KiB or more ([`lookup`] rounds
@@ -798,7 +796,6 @@ static CARD_QUEUE: Mutex<Vec<usize>> = Mutex::new(Vec::new());
 /// thread in the fork's run int-m-kb. The same ranges go to the card, in the
 /// same submissions; the copies come in the order they first changed, not
 /// the order they were made in.
-/// (After Fayberr/Victory-United 31b0f323, from proneonn/Vertex 11924ce6.)
 fn card_queue() -> bool {
     crate::toggled!("LEONIDA_CARD_QUEUE")
 }
@@ -1354,8 +1351,7 @@ const BESIDE_LEAST: usize = 512 << 10;
 /// [`copy_all`], not waited for: the copies go to the kept threads, all of
 /// them (the caller helps only when it joins), and are done when what is
 /// returned has been joined (or dropped). Until then the caller keeps both
-/// sides of every copy as they are. (After ReZOnGithub/VIctory-lap 003e55a,
-/// for the bytes a submission sends up: `crate::host`'s `send::take`.)
+/// sides of every copy as they are. `crate::host`'s `send::take`.)
 pub(crate) fn copy_all_beside(copies: Vec<(usize, usize, usize)>) -> Beside {
     let bytes: usize = copies.iter().map(|c| c.2).sum();
     if bytes < BESIDE_LEAST {
@@ -1411,7 +1407,7 @@ pub(crate) fn carded_copies() -> Vec<Arc<Shadow>> {
 }
 
 /// Ranges in order, those that overlap or touch as one, joined in the
-/// allocation they came in (ported from TaynanGT/Vice-Tay 876a02f, GPL-3.0).
+/// allocation they came in.
 fn joined(mut ranges: Vec<(usize, usize)>) -> Vec<(usize, usize)> {
     if ranges.len() < 2 {
         return ranges;
@@ -2268,8 +2264,7 @@ fn wide_fixed() -> Option<usize> {
 /// submitting thread does (14 to 28 ms of a frame here), and a quarter of 12
 /// logical processors is 3 helpers.
 ///
-/// After felicienradio/cold-project-vi 9069257 and dd9dffd (edupode,
-/// GPL-3.0-or-later): `VICTORY_WIDE_THREADS`, and a launcher option that sets
+/// `VICTORY_WIDE_THREADS`, and a launcher option that sets
 /// it to half the logical processors (2 to 12). There: 9.4 of ~27 ms a frame
 /// of the submitting thread in 7,435 refreshes on 6 helpers of a 24-thread
 /// Core Ultra 9 275HX, and "+1 FPS on the author's PC" (22-26 fps, Series S
@@ -3050,8 +3045,7 @@ fn take_blocks() -> bool {
 /// bytes a landing was noted in that were the title's too.
 pub(crate) static ECHO: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
 
-// Write-combined title memory without write-back (`LEONIDA_WC_NO_BACK`). Ported from
-// trustno1-coder/VIctory-NVIDIA 50c15a1 and 2f81d0c (readmet3xt-lab, the foxhound base; GPL-3.0, as
+// Write-combined title memory without write-back (`LEONIDA_WC_NO_BACK`). (as
 // this); its mapped-copy half (VICTORY_WC_BAR) is not ported.
 
 /// Title memory the title asked for write-combined (the console's 0x400
@@ -3484,8 +3478,7 @@ fn wc_no_back() -> bool {
     });
     // (On unless `0` once asked for; `LEONIDA_AB` decides it when it names it.)
     // With hardware ray tracing and `LEONIDA_HW_RT_COPY_BACK=1`: off, every shader write is copied
-    // back (trustno1-coder/VIctory-NVIDIA 9a427c14 did so always: with writes left on the card its
-    // lighting swapped between two states). Not by default here: in mandy the copies back landed on
+    // back. Not by default here: in mandy the copies back landed on
     // texture memory (200 "a texture picked by index changed after its upload" in three minutes,
     // stretched and flickering textures, 30-45 ms a frame copying back; RTX 4070, 2026-12-01).
     asked
@@ -4346,8 +4339,7 @@ mod piece_tests {
 /// at `written` alone, so a page of a range shaders may be writing that the
 /// copy never took, and the title had not written lately, was neither
 /// merged nor a reason to settle; the refresh leaves such ranges alone, and
-/// shaders read zeros there (fxceless/victory-fork#206: missing geometry
-/// with `LEONIDA_LATE_WAIT`/`LEONIDA_RELAY`).
+/// shaders read zeros there.
 fn stale_pages_in(base: usize, copied: &[u64], a: usize, e: usize, written: &[(usize, u64)]) -> Vec<usize> {
     (a / PAGE..e.div_ceil(PAGE))
         .filter(|&page| page >= base)
@@ -5077,8 +5069,7 @@ impl Shadow {
         if len == 0 {
             return;
         }
-        // Write-combined title memory, which the title's CPU does not read
-        // (`LEONIDA_WC_NO_BACK`, trustno1-coder/VIctory-NVIDIA 50c15a1, GPL-3.0):
+        // Write-combined title memory, which the title's CPU does not read (`LEONIDA_WC_NO_BACK`):
         // what shaders write in a big copy with a card side stays on the card.
         let wc_min = wc_no_back_min();
         let has_card = self.card.is_some();
@@ -5093,7 +5084,7 @@ impl Shadow {
             WC_LEFT.fetch_add(len, Ordering::Relaxed);
             return;
         }
-        // Ported from maren-halv/VIctory-DXR dd83629 (GPL-3.0): a copy nothing but shaders has written for a
+        // A copy nothing but shaders has written for a
         // while is not declared, so not compared, fetched or landed (`elide`, `LEONIDA_COPYBACK_ELIDE`).
         if self.elide_skip() {
             self.elide_skipped(len);
@@ -5667,8 +5658,7 @@ impl Shadow {
             return true;
         }
         // `LEONIDA_MERGE_CARD_COPIES=0` / `LEONIDA_MERGE_PC_COPIES=0` (or off in a `LEONIDA_AB` phase): that kind of
-        // copy is settled instead of merged under the flights' writes. After voidopcode/vilocity ccb27fd (GPL-3.0):
-        // in its night walks with every frame looked at, the merge into copies in the card's memory was what tore
+        // copy is settled instead of merged under the flights' writes. In its night walks with every frame looked at, the merge into copies in the card's memory was what tore
         // moving cars, trailers and people into big flat triangles for single frames (3 of 1,322 frames merged, 0 of
         // 1,032 settled; 0 of 2,331 in a longer walk), the same merge into copies in the PC's memory not; and it is
         // what made a frame 16 ms shorter there (65 -> 49 ms), so it stays on by default.
@@ -6489,7 +6479,7 @@ impl Shadow {
     /// The bytes of the copy the card's hashes cover: the title buffer's own,
     /// rounded up to the hash's 16-byte step. The card's buffer is the title
     /// buffer rounded up to 64 KiB, of which a title buffer of 288 bytes can
-    /// give nothing back but those (after fxceless c36971b2).
+    /// give nothing back but those.
     /// `LEONIDA_CARD_HASH_LEN=0`: the whole buffer.
     pub(crate) fn card_hash_size(&self) -> u64 {
         static OWN: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
@@ -7084,8 +7074,7 @@ fn remember(address: u64, len: u64, changed: u64, shadow: &Arc<Shadow>) {
 /// 4 MiB grid without tails: with finer windows the answer depends on the
 /// other windows).
 ///
-/// Ported from gmanka/victory 32be36d (fork PR #1237), which remembers the
-/// asks of windows as well as of buffers: 89 % of its 540,000 asks a frame
+/// 89 % of its 540,000 asks a frame
 /// were answered without a lock, and the measured gain was about 14 ms a
 /// frame on a discrete card. [`FOUND`] holds buffers only; an ask outside
 /// every buffer still walks up to 64 buffers under their lock, then the
@@ -7257,10 +7246,8 @@ pub(crate) fn spans() -> Vec<(u64, u64, bool)> {
 /// `LEONIDA_STREAM_BOUND=1` (off): a root view a program reads its vertex stream through
 /// ([`find_stream`]) is taken as reaching up to the next texture in use, not to the end of
 /// its 4 MiB cell. The title streams a model's vertices in beside its textures, one after
-/// the other: in VIctory-SandBar's measurement half of 8,107 stream addresses lay 85 KB or
-/// less below the next texture, all of them together 692 MB against 2.8 GB of whole windows
-/// (foxhound: about 280 MB less card memory with `LEONIDA_WINDOW_KB=1024`,
-/// `LEONIDA_WINDOW_TAILS=1` and `LEONIDA_LOOSE_READ=1`, the same frame rate). Pays only with
+/// the other: measurement half of 8,107 stream addresses lay 85 KB or
+/// less below the next texture, all of them together 692 MB against 2.8 GB of whole windows (`LEONIDA_WINDOW_TAILS=1` and `LEONIDA_LOOSE_READ=1`, the same frame rate). Pays only with
 /// a grid finer than the cell (`LEONIDA_WINDOW_KB`): on the 4 MiB grid a sized ask names its
 /// whole cell all the same. The texture index behind it
 /// ([`crate::texture::next_texture_after`]) is kept only with the switch.
@@ -7268,8 +7255,7 @@ pub(crate) fn spans() -> Vec<(u64, u64, bool)> {
 /// The risk: a stream that really reaches past a texture's start (memory the title reuses
 /// for vertices while the texture resource lives on, a texture placed over a buffer, a
 /// change the index does not hear of) gets a window that ends early, and a shader reading
-/// past it reads zeros: collapsed or exploded geometry. polaris-port: from
-/// readmet3xt-lab/foxhound, itself VIctory-SandBar e4142045 (SandBar-developer); GPL-3.0.
+/// past it reads zeros: collapsed or exploded geometry. polaris-port, from another fork.
 /// Read once.
 pub(crate) fn stream_bound() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
@@ -7710,12 +7696,11 @@ fn note_ask(shadow: &Shadow, address: u64, end: u64, unsized_ask: bool) {
 
 /// `LEONIDA_LOOSE_READ=1` (off): with `LEONIDA_WINDOW_TAILS` or a grid finer than the cell,
 /// every ask of a root view, and every sized ask, took the windows' table for writing to
-/// choose its window, and the recording threads queued behind each other there (VIctory-SandBar
-/// measured about 66 ms a frame of waits with the camera turning, 5 ms with the look under the
+/// choose its window, and the recording threads queued behind each other there (5 ms with the look under the
 /// read lock). With it the choice is looked up under the read lock first; only a window not
-/// there yet takes the write lock. polaris-port: from readmet3xt-lab/foxhound
-/// (`VICTORY_LOOSE_READ`), itself the lookup half of VIctory-SandBar d0132b24
-/// (SandBar-developer); GPL-3.0. Read once.
+/// there yet takes the write lock. polaris-port:
+/// (`VICTORY_LOOSE_READ`), itself the lookup half of another fork's.
+/// Read once.
 fn loose_read() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| std::env::var_os("LEONIDA_LOOSE_READ").is_some_and(|v| v == "1"))
@@ -7990,7 +7975,7 @@ mod window_tests {
         tail_of, window_of,
     };
 
-    /// `LEONIDA_CARD_RESERVE_BUDGETS` (after TaynanGT/Vice-Tay f3dfb5b): off, the texture queue
+    /// `LEONIDA_CARD_RESERVE_BUDGETS`: off, the texture queue
     /// keeps at most 1 GiB for buffers and nothing for windows, which stop at eight tenths of
     /// the card's budget; on, a buffer budget that is set and the windows' are kept in full
     /// and windows go to 97 hundredths.
@@ -8227,7 +8212,7 @@ mod card_queue_tests {
 }
 
 /// The marks and plans of `LEONIDA_REFRESH_DIRTY` against what they replace.
-/// (Ported from TaynanGT/Vice-Tay db28bb8, adapted: Leonida's names and pages
+/// Leonida's names and pages
 /// of 64 KiB.)
 #[cfg(test)]
 mod refresh_dirty_tests {

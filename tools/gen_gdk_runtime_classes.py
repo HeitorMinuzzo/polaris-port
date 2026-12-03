@@ -1,7 +1,7 @@
-"""Build tools/gdk_runtime_classes.json from a clone of xodus-gaming/xgameruntime-docs.
+"""Build tools/gdk_runtime_classes.json from a clone of the public runtime docs.
 
 Usage:
-    python -I tools/gen_gdk_runtime_classes.py <xgameruntime-docs clone> [--out FILE]
+    python -I tools/gen_gdk_runtime_classes.py <the public runtime docs clone> [--out FILE]
 
 The docs (GPL-3.0) describe the COM classes the GDK runtime's QueryApiImpl hands out: one folder per class under
 COM/, a README.md with the class id and the interfaces it implements, and one page per interface with its id, the

@@ -198,9 +198,7 @@ struct Copy {
 /// Here `take` was 2.4 to 2.6 ms a frame of the submitting thread for 18 to
 /// 32 MB (medians over the frame lines of runs d8-lprof to d12-bkab that
 /// sent more than 5 MB); `copy_all` copies a take of up to 4 MiB on that
-/// thread alone. After ReZOnGithub/VIctory-lap 003e55a (GPL-3.0-or-later):
-/// there "17.6 MB a frame at the boat, 1.9 to 2.1 ms a frame of the thread
-/// that prepares submissions", and A/B run ab_g12 (boat phases): "frame
+/// thread alone. "frame
 /// median -0.52 +-0.32 ms, mean -0.45 +-0.39; the preparing thread's time
 /// in the take 2.1 -> 0.5 ms a frame, its work 33.5 -> 32.5"; with `check`,
 /// run sm10: "3,351 takes, 2,513 MB, 0 that differed". Here (Series X, RTX

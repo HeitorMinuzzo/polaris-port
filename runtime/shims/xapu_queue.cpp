@@ -22,7 +22,7 @@
 //
 // Where the layouts come from. The signatures, structure layouts, command kinds, option bits and error codes below
 // are facts recorded by Marvisak/VIctory (GPL-3.0-or-later, crates/victory-hle/src/modules/apu.rs at commit ffe310e),
-// whose runtime runs the retail executable through these calls; see docs/related_projects.md. Nothing of its code is
+// whose runtime runs the retail executable through these calls. Nothing of its code is
 // copied; this file is written from those facts. They agree with every shape above: the first argument of
 // XApuConnect is an input, the dword the title reads at +0x34 of a result is its output byte count, and a type 1
 // (activate) or type 2 (deactivate) command gives a result of the same kind for the same stream.

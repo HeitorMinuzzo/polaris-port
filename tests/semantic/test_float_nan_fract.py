@@ -2,8 +2,7 @@ from __future__ import annotations
 
 """Float min/max/min3/max3/med3 with quiet/signaling NaN, payload preservation, and v_fract near 1.0.
 
-The expected words were measured on RDNA2 hardware: AMD Radeon RX 6800 (gfx1030), with the hw-oracle tool from
-the AnyPS5 project, in all four IEEE/DX10_CLAMP mode combinations and in wave32 and wave64 (docs/design.md,
+The expected words were measured on RDNA2 hardware: AMD Radeon RX 6800 (gfx1030), with the hw-oracle tool, in all four IEEE/DX10_CLAMP mode combinations and in wave32 and wave64 (docs/design.md,
 "Float min/max/med3 with NaN, v_fract"). The rules:
   * IEEE 754 binary32 NaN layout:
     - Sign bit: [31]

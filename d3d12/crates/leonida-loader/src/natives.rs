@@ -9,9 +9,9 @@
 //! handler: [`scan`] reads it from each one and keeps the start of the function it lies in (from the image's
 //! unwind table, at most [`MOST_BEFORE`] bytes before the check). A hash found at two handlers names neither.
 //!
-//! The shape and the call context are kylepelham/El1xr's findings (`modmenu/natives.rs`, GPL-3.0); the hashes
+//! The shape and the call context are another fork's findings (`modmenu/natives.rs`); the hashes
 //! callers name are those of modpapi/scripthook-vi's native database (CC BY 4.0). Checked against the 1.0.2.1
-//! executable: the handler with SET_ENTITY_INVINCIBLE's hash is the one El1xr's trainer calls for it.
+//! executable: the handler with SET_ENTITY_INVINCIBLE's hash is the one another fork's trainer calls for it.
 #![cfg_attr(not(windows), allow(dead_code))]
 
 /// `cmp dword [rcx + 10h], 0`: a handler's check of its argument count.

@@ -1,4 +1,4 @@
-//! Ported from Belobug/VIctory-Belobug-AMD 3920dc2 (renderer port 5, GPL-3.0), with `leonida-shader`'s
+//! (renderer port 5), with `leonida-shader`'s
 //! `emit::constants_raw` and the raw twins this layer already has (`LEONIDA_RAW_VIEWS`).
 //!
 //! Renderer port #5: the title's constant buffers read by the card where the

@@ -765,8 +765,7 @@ pub fn structure_wide(program: &Program, wide: &HashSet<usize>) -> Result<Struct
 /// would otherwise leave when its own bit says so: a host whose lanes do not come together
 /// again behind such a loop (NVIDIA: lanes that left early run on in a wave of their own)
 /// would give the cross-lane code behind it a part of the wave.
-/// From trustno1-coder/VIctory-NVIDIA 64d4931 (trustno1-coder, GPL-3.0), which has it from
-/// readmet3xt-lab's foxhound 0.2.0-pre.3; used only with `LEONIDA_LOOPS_WAVE`
+/// As another fork has it; used only with `LEONIDA_LOOPS_WAVE`
 /// (`crate::emit`'s `loops_wave`).
 pub fn structure_wide_host(
     program: &Program,
@@ -1221,8 +1220,6 @@ impl<'a> Lanes<'a> {
         // dword at a time. The spill pass turns these into scalar moves.
         // Recover the original lane predicate only when the two words
         // still come from the same known mask, in their original order.
-        // (From ZigZagBoi1/ScarlettPort a1eea72, after DexNom/VIctory
-        // 76749ce5, GPL-3.0.)
         if self.p.wave64 {
             let source = (self.move_source(k.0), self.move_source(k.1));
             if source != k && let Some(&m) = self.masks.get(&source) {

@@ -153,9 +153,9 @@ pub(super) enum Waits {
 /// bytes from before it, which title memory holds, and the steps are done in their order: it has nothing to
 /// wait for on the copy's account. (What flights declare of its own bytes stops it as before: `read_blocked`.)
 ///
-/// From avatarmanz/VIctory-7900XTX 11511b81b ("... order-aware readers of copies at their place ...", author
-/// recorded as "local", 2026-11-25; GPL-3.0-or-later), where the switch is `VICTORY_PLACED_READERS` and the rule
-/// has been the default since; Belobug/VIctory-Belobug-AMD and TaynanGT/Vice-Tay have it from there. Not as in
+/// ("... order-aware readers of copies at their place ...", author
+/// recorded as "local", 2026-11-25), where the switch is `VICTORY_PLACED_READERS` and the rule
+/// has been the default since; other forks have it from there. Not as in
 /// the source: the copies that wait are told apart by where they stand in their lists, not asked a second time
 /// whether they wait, and a diagnostics build counts the submissions the rule spared ([`AHEAD`]).
 pub(super) fn readers_in_order() -> bool {
@@ -253,8 +253,7 @@ pub(super) fn reader(
 /// batch) and the compare sent with the lists could not promote it again (the
 /// debug layer's message 538, "COPY_DEST (promoted from COMMON state) ...
 /// invalid for use as a root shader resource", 369,094 times in one run on an
-/// RTX 5070). After TaynanGT/Vice-Tay 6ca29bc1, from upstream Belobug#425 by
-/// MamaLeVrai (GPL-3.0-or-later).
+/// RTX 5070).
 ///
 /// # Safety
 /// An open list; a live buffer the list's last command copied into.

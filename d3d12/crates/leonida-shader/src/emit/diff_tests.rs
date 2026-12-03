@@ -651,9 +651,7 @@ const MS_CASES: &[(&str, u32, &str)] = &[
     ),
     // A loop about a billion iterations long (a count the host has no data
     // for yet) leaves at `LOOP_LIMIT`, through the loop's own exit in a mesh
-    // shader. WARP only (`LEONIDA_WARP=1`), ours only. (From
-    // trustno1-coder/VIctory-NVIDIA 6bbb6bca, author `local`,
-    // GPL-3.0-or-later.)
+    // shader. WARP only (`LEONIDA_WARP=1`), ours only.
     (
         "terminates on unknown counts",
         1,

@@ -404,8 +404,7 @@ fn a_tables_raw_buffer_is_read_at_its_raw_twin() {
 /// translation, and the store passes the bits as they are). All-ones, which is "no number"
 /// read as a float, was made 0: a mask with every bit set came out empty. What a float
 /// instruction made is still scrubbed, and so are the bits a GPU's arithmetic gives for "no
-/// number", wherever they come from. An infinity stays one, as on the console
-/// (`LEONIDA_NAN_SCRUB_STORE_INF`, after voidopcode/vilocity 767369a).
+/// number", wherever they come from. An infinity stays one, as on the console (`LEONIDA_NAN_SCRUB_STORE_INF`).
 #[test]
 fn the_nan_scrub_keeps_the_integer_bits_an_image_store_writes() {
     // v2 = `value` (two words), stored to texel (0, 0) of the image in the table's first entry

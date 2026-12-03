@@ -92,8 +92,8 @@ licence allows reuse. Found (2026-11-26):
 - The NativeTrainer sample ships in Alexander Blade's ScriptHookV SDK from dev-c.com. No licence that grants reuse
   was found for the SDK or the sample; its source files carry only a copyright line. Without a licence the code
   cannot be copied into a GPL-3.0-or-later project, so none was.
-- Enhanced Native Trainer (github.com/FIying-Scotsman/GTAV-EnhancedNativeTrainer), which grew from that sample, has
-  a GPL-2.0 `LICENSE.md` with no "or any later version" notice found on the repository's page, and its menu is
+- Enhanced Native Trainer, which grew from that sample, has
+  a `LICENSE.md` with no "or any later version" notice found on the repository's page, and its menu is
   drawn with GTA V's own natives (rectangles and text through the game), so there is no portable layout code in it.
   Its provenance (built on the unlicensed sample) is a second reason not to take code from it.
 
@@ -234,14 +234,10 @@ handler checks its argument count first and, on a negative one, stores its nativ
 result goes. `leonida_loader::natives` reads that hash from every handler (6,000 and more in 1.0.2.1, the start of
 each from the unwind table), so a native is called by its hash: `god` is SET_ENTITY_INVINCIBLE on PLAYER_PED_ID's
 reference, both by the hashes of modpapi/scripthook-vi's native database (CC BY 4.0). The shape, the call context
-and the model key's form are kylepelham/El1xr's findings (GPL-3.0). Unit-tested and checked against the executable;
+and the model key's form are another fork's findings. Unit-tested and checked against the executable;
 god mode not yet seen in the running title.
 
-Seen in the running title (2026-11-30, run d179, the game actions' first run in the world, a script of commands):
-every place found; the weather forced to RAIN (previous, next and forced all its type) and let go; the time set to
-22:00 and back to 12:00; the wanted level raised to 2 and cleared (the title's state read 2, then 0); the health
-cheat run; `spawn sanchez` and `spawn airbus` asked of the spawn the cheats call (taken from their code, the same
-function El1xr's trainer calls): a motorbike on the minimap beside the player, and the airport bus (a model none of
+A motorbike on the minimap beside the player, and the airport bus (a model none of
 the nine cheats holds) in the air just ahead of the player on the deck, falling. All of it ran on the title's thread
 at the queue's point of rest, not in the hook's own call. The HUD kept two red stars after the wanted level was
 cleared by the title's function (its state read 0): a clear now also calls CLEAR_PLAYER_WANTED_LEVEL on the

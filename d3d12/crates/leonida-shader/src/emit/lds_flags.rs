@@ -23,8 +23,6 @@
 //! nothing, and no register carries what was read out of the region.
 //! `LEONIDA_LDS_FLAGS=0` turns this off.
 //!
-//! After FrancescoGelosoEterea's 8bc48bf7 as carried by Itsbatt/victory-unified ad0f9dd
-//! (GPL-3.0).
 
 use std::collections::{HashMap, HashSet};
 

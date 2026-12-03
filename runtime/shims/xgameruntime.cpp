@@ -58,7 +58,7 @@ std::atomic<int> g_runtime_refs{0};
 // A title linked against xgameruntime.lib doesn't import XGameRuntimeInitialize: the static library's thunks load
 // "xgameruntime.dll" and GetProcAddress these five names (measured in the package's libHttpClient.GDK.dll and
 // XCurl.dll, docs/runtime_imports.md). Signatures, the options struct and the error for an unknown class follow
-// xodus-gaming/xgameruntime-docs (GPL-3.0; facts only, nothing copied): InitializeApiImplEx2 is the one
+// the public runtime docs (facts only, nothing copied): InitializeApiImplEx2 is the one
 // XGameRuntimeInitialize[WithOptions] calls, and QueryApiImpl hands out the runtime's COM classes. XThreadingImpl,
 // XErrorImpl, XNetworkingImpl, XSystemImpl, XPackageImpl, XGameRuntimeFeatureImpl and XSystemAnalyticsImpl are
 // served (their layouts are measured, below), XPersistentLocalStorageImpl and XGameImpl from the public docs' layout
@@ -118,11 +118,11 @@ void print_guid(char (&out)[40], const GUID* g) {
 //
 // xgameruntime.lib's thunk for each function asks QueryApiImpl for the class (passing the class id as the interface
 // id too), calls one slot of the object's vtable with the function's own arguments after `this`, and Releases it.
-// The slot order is xgameruntime-docs' "Layout" list after IUnknown's three slots, and it is measured: the thunks
+// The slot order is the public runtime docs' "Layout" list after IUnknown's three slots, and it is measured: the thunks
 // statically linked into the package's libHttpClient.GDK.dll and XCurl.dll (disassembled, their code not run)
 // call IXThreadingImpl slots 3-7 and 9-30, each with the argument shape of the documented function in that
 // position (XAsyncBegin's five arguments at slot 7, XTaskQueueCreate's two modes and a handle pointer at 12,
-// XTaskQueueTerminate's bool at 22, XThreadSetTimeSensitive's bool at 27, ...), and IXErrorImpl slot 3 with an
+// XTaskQueueTerminate's bool at 22, XThreadSetTimeSensitive's bool at 27...), and IXErrorImpl slot 3 with an
 // HRESULT and a pointer. docs/runtime_imports.md has the table. Each function is served by the implementation the
 // named export already uses (third_party/xtaskqueue), so the two ways in behave the same.
 
@@ -243,7 +243,7 @@ std::atomic<XErrorCallback> g_error_callback{nullptr};
 std::atomic<void*> g_error_context{nullptr};
 std::mutex g_error_mutex{};   // guards g_error_callback + g_error_context as one consistent pair
 
-// HRESULT XErrorReport(HRESULT, const char*) (xgameruntime-docs' XErrorReport.md): S_OK once reported.
+// HRESULT XErrorReport(HRESULT, const char*): S_OK once reported.
 HRESULT STDMETHODCALLTYPE error_report(void*, HRESULT hr, const char* message) {
     static std::atomic<int> s_logged{0};
     if (s_logged.fetch_add(1) < 64)
@@ -471,7 +471,7 @@ static_assert(std::size(kNetworkingVtable) == 21, "IUnknown + IXNetworkingImpl's
 //
 // The package declares persistent local storage (MicrosoftGame.Config, PersistentLocalStorage, 2048 MB), so the title
 // can ask where it may keep its cache. Slots 3-7 follow Microsoft's XPersistentLocalStorage reference and the ids and
-// layout in the public xgameruntime-docs and Wine IDL (facts only): GetPathSize, GetPath, GetSpaceInfo,
+// layout in the public the public runtime docs and Wine IDL (facts only): GetPathSize, GetPath, GetSpaceInfo,
 // PromptUserForSpaceAsync and PromptUserForSpaceResult; IXPersistentLocalStorageImpl3 adds MountForPackage at slot 8.
 // The storage is <overlay>\.gta6rt-persistent, so the package stays read-only, --overlay moves it with everything
 // else a title writes, and GAME: does not see it. Offline there is nobody to ask for more room: a prompt for space the
@@ -596,7 +596,7 @@ const void* const kPersistentStorageVtable[] = {
 #undef PLS
 static_assert(std::size(kPersistentStorageVtable) == 9, "IUnknown + IXPersistentLocalStorageImpl's 5 + Impl3's 1");
 
-// The ids xgameruntime-docs and the xgameruntime IDL give: XThreadingImpl's and XErrorImpl's class id is also their
+// The ids the public runtime docs and the xgameruntime IDL give: XThreadingImpl's and XErrorImpl's class id is also their
 // one interface's; IXNetworkingImpl's id is the class id, and IXNetworkingImpl2 derives from it.
 const GUID* const kNetworkingIids[] = {&kNetworking2, nullptr};
 RuntimeObject g_threading{kThreadingVtable, &kThreadingClass, nullptr};
@@ -741,7 +741,7 @@ uint64_t __stdcall XSystemGetAppMemoryUsage() {
 // ---- XSystemImpl (asked for as IXSystemImpl5), offline ----
 //
 // libHttpClient.GDK.dll asks QueryApiImpl for XSystemImpl with IXSystemImpl5's id and calls slots 3-8, each with the
-// argument shape of the function at that position of xgameruntime-docs' IXSystemImpl / IXSystemImpl3 /
+// argument shape of the function at that position of the public runtime docs' IXSystemImpl / IXSystemImpl3 /
 // IXSystemImpl4 lists (IXSystemImpl2 and 5 add nothing known): three (size, buffer, used) id queries, then
 // XSystemHandleTrack (two pointers), XSystemIsHandleValid (a handle) and XSystemAllowFullDownloadBandwidth (a bool).
 // docs/runtime_imports.md has the measurement.
@@ -1016,7 +1016,7 @@ bool __stdcall XPackageIsPackagedProcess() {
 // ---- XPackageImpl (asked for as IXPackageImpl3 and IXPackageImpl4), offline ----
 //
 // libHttpClient.GDK.dll asks QueryApiImpl for XPackageImpl with IXPackageImpl3's id through 30 thunks (slots 3-19,
-// 22, 24-27, 30, 32-34, 37-40), each in the argument shape of the method at that position of xgameruntime-docs'
+// 22, 24-27, 30, 32-34, 37-40), each in the argument shape of the method at that position of the public runtime docs'
 // IXPackageImpl (slots 3-34), IXPackageImpl2 (35-38) and IXPackageImpl3 (39-40) lists (docs/runtime_imports.md).
 // The retail executable asks with IXPackageImpl4's id (tools/gdk_runtime_calls.py: 18 thunks, slots 3-7, 9, 12, 14,
 // 16-19, 25, 26, 34, 37-39; VIctory's xpackage.rs serves the same id), which adds slot 41, XPackageGetPackageKind.
@@ -1776,7 +1776,7 @@ RuntimeObject& game_object() {
 // Measured with tools/gdk_runtime_calls.py, which finds xgameruntime.lib's thunks in an image's code without running
 // it: for each class, the interface id the thunks ask QueryApiImpl for, the slots they call and the number of
 // arguments each passes after `this`. On the package's libHttpClient.GDK.dll every slot below is the function at that
-// position of the interface's "Layout" list in xodus-gaming/xgameruntime-docs (GPL-3.0; facts only), and the measured
+// position of the interface's "Layout" list (facts only), and the measured
 // argument count is the documented one. Signatures and semantics are Microsoft's public GDK reference pages,
 // learn.microsoft.com/gaming/gdk/docs/reference/system/<family>/functions/<name>, cited per function as
 // <family>/<name>.
@@ -1807,7 +1807,7 @@ const void* const kSystemAnalyticsVtable[] = {
 // (xgameruntimefeature/xgameruntimeisfeatureavailable), measured with one 32-bit argument and a byte result.
 // XGameRuntimeFeature : uint32_t has the values of Microsoft's enum page, XAccessibility = 0 to XGameStreaming = 21.
 // Offline a feature is available when both hold:
-//   - QueryApiImpl serves the class its functions go through (xgameruntime-docs' layouts), from this file or another
+//   - QueryApiImpl serves the class its functions go through, from this file or another
 //     xgameruntime_*.cpp, so a call can reach it; the answer follows each class as it is served;
 //   - Microsoft documents it for Windows: an offline PC lacks what is documented only for the consoles (XDisplay:
 //     xdisplay/xdisplaytryenablehdrmode lists only the Xbox consoles as supported platforms).

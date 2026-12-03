@@ -10,9 +10,7 @@
 // an atomic CAS, so thousands of garbage records cannot run for seconds either.
 //
 // A draw record of 2^23 vertices (or indices) an instance or more is a slot the title has not filled, not a draw: it
-// runs empty and charges nothing, so a few of them cannot use up the list budget and empty every real draw after them
-// (RT-INDIRECT-DRAW-UNFILLED-COUNT; a census in codec-d/cool_fox's fork of VIctory found 90 records of 2^24 in one
-// list, its docs/findings.md and crates/victory-gpu/src/indirect.rs; no code of it is used).
+// runs empty and charges nothing, so a few of them cannot use up the list budget and empty every real draw after them (RT-INDIRECT-DRAW-UNFILLED-COUNT; its docs/findings.md and crates/victory-gpu/src/indirect.rs; no code of it is used).
 //
 // The bounds cut legitimate work beyond them, so they are generous: 2^24 vertices (or indices), 2^26 vertex instances,
 // the device's own maxComputeWorkGroupCount per dimension for a dispatch (65 535 for a mesh dispatch), 2^20 groups per
@@ -21,7 +19,7 @@
 //
 // A dispatch is bounded by the device's limit, not by Vulkan's guaranteed minimum of 65 535: NVIDIA, for one, allows
 // 2^31 - 1 groups in x, and a fixed 65 535 cut a one-dimensional dispatch of more groups short, so the groups
-// past it never ran and their output stayed stale (blocky patches; idea from codec-d/cool_fox docs/findings.md).
+// past it never ran and their output stayed stale (blocky patches).
 #version 460
 #extension GL_EXT_buffer_reference : require
 layout(local_size_x = 64) in;

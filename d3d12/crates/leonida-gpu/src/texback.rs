@@ -28,9 +28,7 @@
 //! of colour, clothes in another texture's. Only the subresources a copy wrote
 //! go back, and of them only the 4 KiB pages that change; a copy's write goes
 //! into the memory whatever texture the title makes there or lets go after
-//! it, as the console's, and only a change of mapping stops it. After
-//! voidopcode/vilocity ee93826 (issue 13 there; GPL-3.0-or-later), measured
-//! there in the opening on an RTX 5080: clothes in other textures' colours in
+//! it, as the console's, and only a change of mapping stops it. Clothes in other textures' colours in
 //! three of the runs without it, in none with it, the frame time alike.
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -207,8 +205,6 @@ pub(crate) enum Again {
 /// [`Again`] for a texture with a registered read-back (`Some(fresh)`) or
 /// none. `LEONIDA_BACK_RENEW=0`: a stale one is kept, as before.
 ///
-/// From aki-gta6/aki-runtime d9d1341 (Aki-Developer; their port of
-/// fxceless/victory-fork 86d446b, pull request 1376), GPL-3.0.
 pub(crate) fn again(registered: Option<bool>, renew: bool) -> Again {
     match registered {
         None => Again::Add,
@@ -337,7 +333,7 @@ fn asynchronous() -> bool {
 /// written, as before; mappings do not change while the texture is read
 /// ([`crate::watch::title_memory_reading`]).
 ///
-/// (After XaviFortes/VIctory-RDNA e4250eb. That commit also tiles a
+/// That commit also tiles a
 /// flight's read-backs on several threads; here they have left the landing
 /// thread already, [`asynchronous`].)
 fn light() -> bool {

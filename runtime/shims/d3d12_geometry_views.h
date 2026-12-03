@@ -251,7 +251,7 @@ class GeometryViews {
         return it->second == SIZE_MAX ? nullptr : tile_scratch_.data() + it->second;
     }
     // A run of address-adjacent written tiles as one guarded copy, the way the Radeon runtime joins neighboring fetch
-    // ranges (DexNom/VIctory host.rs copy_fetch_runs, GPL-3.0-or-later): the title writes across 64 KiB boundaries, so
+    // ranges: the title writes across 64 KiB boundaries, so
     // one copy of the run skips a readability probe and a guarded copy per boundary. The tiles' read offsets are
     // recorded so the per-tile read_tile() below reuses them; a run it cannot read whole is read tile by tile instead.
     template<class Copy>

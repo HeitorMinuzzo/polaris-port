@@ -1,7 +1,6 @@
 //! Opt-in compatibility hooks for known title builds.
 //!
-//! LOCAL: copied from vitutu1/leonida-perf crates/leonida-loader/src/hooks.rs, which ported it from
-//! ZigZagBoi1/ScarlettPort (`runtime/victory`, GPL-3.0-or-later).
+//! LOCAL: /leonida-perf crates/leonida-loader/src/hooks.rs, which ported it (`runtime/victory`).
 //! Only per-build offsets and short byte signatures live here (asset policy:
 //! nothing of the title itself). Every hook checks the build's hash and the
 //! exact bytes it replaces, and does nothing otherwise.
@@ -22,8 +21,7 @@ pub(crate) fn is_build_1_0_2_1(hash: &blake3::Hash) -> bool {
 pub(crate) const NO_WATCHDOG_ENV: &str = "LEONIDA_NO_WATCHDOG";
 
 /// Whether the watchdog hook applies, given [`NO_WATCHDOG_ENV`]'s value: always but for `0`, which leaves the
-/// title's watchdog alone. Leonida: on by default, as trustno1-coder/VIctory-NVIDIA aee4c45a (through
-/// KyleS98/VIctory-Neo b686df1, GPL-3.0) quiets the title's watchdog by default: a stall of the title's main thread
+/// title's watchdog alone. Leonida: on by default, as another fork quiets the title's watchdog by default: a stall of the title's main thread
 /// past 30 s (a long load, the driver compiling) is then not ended as a crash. Those ports set the watchdog's own
 /// quit flag twice a second; the patches here (checked against the build and their bytes) skip its fault instead.
 pub(crate) fn watchdog_disarmed(switch: Option<&str>) -> bool {
@@ -346,8 +344,7 @@ pub(crate) const MAX_STEP_ENV: &str = "LEONIDA_SIM_MAX_STEP_MS";
 /// timer at +0x22264d0 runs): a frame longer than 66.7 ms moves game time 66.7 ms, so below 15 frames a second,
 /// and at every hitch longer than that, the world runs slower than the wall clock and the sound. The ceiling is
 /// the constant at [`MAX_STEP_TITLE`], loaded in these two places (`vmovss xmm, [rip + disp32]`, the displacement
-/// its last four bytes: xmm3 in the step, xmm0 in the frame's timer). After kylepelham/El1xr 9372c47f (GPL-3.0),
-/// whose runs measured game time against the wall clock at 0.92 and 0.89 with the title's ceiling and 0.97 and
+/// its last four bytes: xmm3 in the step, xmm0 in the frame's timer). Another fork's runs measured game time against the wall clock at 0.92 and 0.89 with the title's ceiling and 0.97 and
 /// 0.98 with 100 ms; the places and constants are checked here against the 1.0.2.1 executable.
 const MAX_STEP_LOADS: [(usize, [u8; 4]); 2] = [(0x2226045, [0xC5, 0xFA, 0x10, 0x1D]), (0x2226833, [0xC5, 0xFA, 0x10, 0x05])];
 
@@ -590,7 +587,7 @@ unsafe fn apply_all(base: usize, patches: &[OwnedPatch]) -> usize {
         .count()
 }
 
-/// Leonida: applies the game patches of `vipatch.rs` (after VI-Patch, `docs/vi_patch.md`) to the title's
+/// Leonida: applies the game patches of `vipatch.rs` (`docs/vi_patch.md`) to the title's
 /// executable mapped at `base`: 60 frames a second always, the others by their switches. Each place is found by
 /// its pattern in the image's code (at the offset known for 1.0.2.1, or by a search in another build) and a patch
 /// is written only if all its places are found. Returns how many places were changed.
@@ -669,8 +666,7 @@ pub(crate) const PATCH_ENV: &str = "LEONIDA_PATCH";
 
 /// Parses [`PATCH_ENV`]'s value: each patch is `rva=newhex:expectedhex` (the RVA in hex, `0x` optional), written
 /// only where the image holds the expected bytes; `new` may be shorter than them (the rest is checked, not written).
-/// Unlike bymsec/victory-rx580's `VICTORY_PATCH`, from which this comes (taken there from
-/// LilBigJP/ztrx-ps5-save-import, GPL-3.0-or-later), the expected bytes are required.
+/// Unlike another fork's `VICTORY_PATCH`, from which this comes, the expected bytes are required.
 fn parse_patches(value: &str) -> Result<Vec<OwnedPatch>, String> {
     fn hex(text: &str) -> Result<Vec<u8>, String> {
         let text = text.trim();

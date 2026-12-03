@@ -756,7 +756,7 @@ pub(crate) fn with_heap<T>(heap: usize, f: impl FnOnce(&Heap) -> T) -> Option<T>
 /// ([`host::HostHeap::id`]) that gave them: a heap made at the address of
 /// a dropped one is not.
 ///
-/// Ported from LoverCatys/ruff-lab d843417 (`LEONIDA_HEAP_ID_GUARD`).
+/// (`LEONIDA_HEAP_ID_GUARD`).
 #[cfg(windows)]
 pub(crate) fn release_dynamic(heap: usize, id: u64, first: u32, n: u32) {
     let heaps = SHADER_HEAPS.read().unwrap_or_else(|e| e.into_inner());
@@ -838,8 +838,7 @@ pub(crate) fn constant_slot(
 
 /// Hardware ray tracing: points the shader-visible heaps' slots that view the
 /// console structure at `console_va` at the host structure `host_va`, just
-/// built or made again elsewhere ([`host::HostHeap::refresh_tlas`]). (Ported
-/// from Leslie-d-a/VIctory-NVIDIA-HWRT 61e389e0; original by dakisback2 ecc49d5b.)
+/// built or made again elsewhere ([`host::HostHeap::refresh_tlas`]).
 #[cfg(windows)]
 pub(crate) fn refresh_tlas_views(
     console_va: u64,
@@ -1690,8 +1689,8 @@ fn entry_at<const S: usize, const E: usize>(
 /// generation in [`VIEW_GENERATIONS`] is still the one read, and the shapes of placed views from [`SHAPES_SEEN`].
 /// Every slot a draw reads through a table in place, and every view of placed memory, took the [`VIEWS`] read lock:
 /// two changes of one count that all the list threads change, `view_at` 2.2 % of their samples on its own (profile
-/// `listdrs`, 2026-11-29). From ReZOnGithub/VIctory-lap (GPL-3.0-or-later): the cache of table entries checked by
-/// generation and the shapes per thread (242d0c6). Off unless `LEONIDA_VIEW_CACHE=1`; by turns under A/B.
+/// `listdrs`, 2026-11-29). The cache of table entries checked by
+/// generation and the shapes per thread. Off unless `LEONIDA_VIEW_CACHE=1`; by turns under A/B.
 /// (Asked only with [`list_lock_fast`] off: with it on, nothing here is read.)
 fn view_cache() -> bool {
     #[cfg(windows)]
@@ -2169,9 +2168,7 @@ fn words<const N: usize>(desc: *const [u32; N]) -> Option<[u32; N]> {
 ///
 /// With no description it writes a null view (`Constant(0, 0)`, which a draw's table makes a
 /// null view), as D3D12's `CreateConstantBufferView` does; before, the slot was left as it was
-/// and a draw read stale constants through the view written there earlier. (makmatvey's fix,
-/// Marvisak/VIctory#2449, by way of trustno1-coder/VIctory-NVIDIA 8d2d77c4 and
-/// voidopcode/vilocity 12cf6fb; GPL-3.0.)
+/// and a draw read stale constants through the view written there earlier. (makmatvey's fix, Marvisak/VIctory#2449)
 pub(crate) extern "system" fn create_cbv(_: This, desc: *const [u32; 4], handle: u64) {
     let view = match words(desc) {
         Some([lo, hi, size, _]) => View::Constant(u64::from(lo) | u64::from(hi) << 32, size),
@@ -2254,8 +2251,7 @@ fn placed_normal() -> bool {
 /// water, every placed view written after that was a table entry that nothing lets go (5.6
 /// million, 3.3 GB), and the frame time doubled (its run leak1).
 ///
-/// From trustno1-coder/VIctory-NVIDIA 64d4931 (trustno1-coder, GPL-3.0), which has it from
-/// its pull request 58 (regiumlepidi: 4eead67, 144aca0, 8bff6c2). Not taken: its fold of a
+/// As another fork has it. Not taken: its fold of a
 /// buffer view's first element into the address (`VICTORY_PLACED_FOLD`, off there: clothing
 /// changed to other variants for single frames with it), and its cap on the table entries of
 /// views without a resource (`VICTORY_OWNERLESS_VIEWS`).
@@ -2734,7 +2730,7 @@ mod tests {
     }
 
     /// A constant buffer view made with no description is a null view over the slot, as in
-    /// D3D12: the view there before is not read again (VIctory-NVIDIA 8d2d77c4).
+    /// D3D12: the view there before is not read again.
     #[test]
     fn a_null_constant_view_replaces_the_view_there_before() {
         let null = std::ptr::null();
@@ -2865,8 +2861,7 @@ mod tests {
     /// the dimension and before the 64-bit alignment; 13, after the flags: the 56 bytes of
     /// `D3D12_RESOURCE_DESC`) and with every field: descriptions that differ in the padding
     /// alone are one key, descriptions that differ in a field are two (`normal_placed`). The
-    /// key of naixue2233/Yuk1-nvdia-gta6 67a30b2 (GPL-3.0; MystifiedSky/VIctory-NVIDIA-Improved
-    /// 4eead67, pull request 58), the same words this tree already left out.
+    /// key of another fork (pull request 58), the same words this tree already left out.
     #[test]
     fn placed_keys_leave_out_the_padding_and_keep_every_field() {
         let view = [28, 4, 0x1688, 0, 0, 1, 0, 0, 0, 0, 0x7775_0000, 0xd, 0, 0, 0, 0];
@@ -2889,8 +2884,7 @@ mod tests {
     /// Placed views that differ only in words no view reads (the resource description's
     /// padding, a shader resource view's padding word, the union's words past the member of
     /// the view's dimension) are one shape and one record; a word the view's kind uses still
-    /// tells them apart (`normal_placed`). After the tests of trustno1-coder/VIctory-NVIDIA
-    /// 64d4931 and its pull request 58 (GPL-3.0).
+    /// tells them apart (`normal_placed`).
     #[test]
     fn placed_views_that_differ_in_padding_alone_are_one_record() {
         if !inline() || !placed_normal() {
@@ -3830,7 +3824,7 @@ mod tests {
     /// A copy of no bytes that starts inside a placed shader-visible heap
     /// touches none of it (renderer port #7 then asks no journal round for
     /// it), and a length that runs past the top of memory does not
-    /// overflow. After ahmetbagci's fix in TaynanGT/Vice-Tay (0f102de).
+    /// overflow.
     #[cfg(windows)]
     #[test]
     fn in_shader_heap_takes_no_empty_range_and_does_not_overflow() {

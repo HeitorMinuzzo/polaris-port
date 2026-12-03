@@ -5,9 +5,7 @@
 // value for a PC (docs/runtime_imports.md, "Console identity in the registry"). Both answers come from
 // LEONIDA_DEVICE_TYPE through this header so they can never disagree.
 //
-// The ConsoleMode numbers (0x60 Series S, 0x64 Series X) are what VIctory's xsystem.rs maps (commit 2849477,
-// GPL-3.0-or-later); 0x68 for the Scarlett devkit is the value xbox-emulator's xpal and gdk/hook.rs use (commit
-// 0284e83, GPL-3.0).
+// The ConsoleMode numbers (0x60 Series S, 0x64 Series X) are what VIctory's xsystem.rs maps; 0x68 for the Scarlett devkit is the value another emulator's xpal and gdk/hook.rs use.
 #pragma once
 #include <windows.h>
 

@@ -8,8 +8,7 @@ A title linked with xgameruntime.lib imports no GDK function. Each function of t
 helper with a class id and an interface id (the helper initializes the runtime once and calls QueryApiImpl), then
 calls one slot of the returned object's vtable with the function's own arguments after `this`, then Release (slot 2)
 (docs/runtime_imports.md, "Class layouts, measured"). This finds those thunks in the image's code without running
-it, and names each slot from tools/gdk_runtime_classes.json (tools/gen_gdk_runtime_classes.py makes it from
-xgameruntime-docs). Run on the game executable, the classes and slots it prints are the runtime surface to serve
+it, and names each slot from tools/gdk_runtime_classes.json. Run on the game executable, the classes and slots it prints are the runtime surface to serve
 before the first boot.
 
 How it finds them (x86-64 images only):

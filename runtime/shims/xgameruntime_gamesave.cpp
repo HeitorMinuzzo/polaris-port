@@ -3,7 +3,7 @@
 // A GDK title opens its save provider during boot (XGameSaveInitializeProvider), then reads and writes containers
 // of named blobs. Each XGameSave* function in xgameruntime.lib asks QueryApiImpl for XGameSaveImpl and calls one slot
 // with its own arguments after `this`. The class and interface ids and the slot order are
-// xodus-gaming/xgameruntime-docs' "Layout" lists (GPL-3.0; facts only, nothing copied). Signatures, limits and error
+// the public runtime docs' "Layout" lists (facts only, nothing copied). Signatures, limits and error
 // codes follow Microsoft's public GDK reference (learn.microsoft.com/gaming/gdk: the XGameSave function pages and
 // "Error codes"). No GDK header or library code is used.
 //

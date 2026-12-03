@@ -40,9 +40,8 @@ fn is_depth_srv(desc: &[u32; 10]) -> bool {
 
 /// Whether `depth` reads the depth plane of the texture whose stencil plane
 /// `stencil` reads (the same texture, mips and array slices; plane 0 in the
-/// format that matches the stencil's). After TaynanGT's 292adb5a8 in
-/// Fayberr/Victory-United ("Use the matching depth plane for the diffuse
-/// ambient resolve"), GPL-3.0.
+/// format that matches the stencil's). ("Use the matching depth plane for the diffuse
+/// ambient resolve")
 fn is_depth_companion(stencil: &View, depth: &View) -> bool {
     let (View::Shader(a, Some(s)), View::Shader(b, Some(d))) = (stencil, depth) else {
         return false;
@@ -250,7 +249,6 @@ fn early_budgets() -> (u64, u64) {
 /// some 4,000 times a frame, and each write takes the line from the other
 /// threads. The first ask of a frame still finds it first (the swap decides
 /// among threads that read the old frame together); the others only read.
-/// After DoubleGhosty/cool_fox ca7e76a (Esteban Viera; GPL-3.0-or-later).
 fn first_of_frame(seen: &AtomicU64, frame: u64, peek: bool) -> bool {
     (!peek || seen.load(Ordering::Relaxed) != frame) && seen.swap(frame, Ordering::Relaxed) != frame
 }
@@ -292,8 +290,7 @@ fn recheck_soon() -> bool {
 /// (`crate::queue::line_on`), whose thread sends that list
 /// (`crate::queue::ahead_of_frame`).
 ///
-/// From PastiiJay/klbf-lab a5f5a75 by way of Fayberr/Victory-United b963101f
-/// (GPL-3.0, as this). The passes were recorded into the list whose draw asked
+/// The passes were recorded into the list whose draw asked
 /// first. With lists translated by threads of ours that list is any of the
 /// frame's, often one submitted late: the lists submitted before it read last
 /// frame's buffers through the heap (there, run ve167: hair and whole people
@@ -745,7 +742,6 @@ fn windows() -> bool {
 /// or none (palms and trees missing for runs of frames while the camera
 /// moves).
 ///
-/// Ported from Belobug/VIctory-Belobug-AMD 631400f (Renderer port 1 ordering).
 fn in_place_order() -> bool {
     crate::toggled!("LEONIDA_PORT_CONSTANTS_ORDER")
 }
@@ -1052,8 +1048,7 @@ fn argument_copies(first: &std::sync::Arc<crate::shadow::Shadow>) -> Vec<(u64, I
 /// today (the light stand-in runs behind a dispatch, which binds a compute
 /// pipeline); a pass of ours added to one has to say so (`waited`).
 ///
-/// After felicienradio/cold-project-vi 1141d35 and 5044b98 (vitutu, from
-/// ZigZagBoi1/ScarlettPort; GPL-3.0-or-later): `VICTORY_BARRIER_MERGE`, "skip
+/// `VICTORY_BARRIER_MERGE`, "skip
 /// redundant global UAV barriers on a host list when no unordered-access
 /// write has been recorded since the previous" one. That tree counts them
 /// in its frame line and gives no frame time for this change alone (its
@@ -1145,7 +1140,7 @@ pub(crate) struct State {
     target_handles: Vec<u64>,
     depth_handle: u64,
     targets_set: bool,
-    /// LOCAL (fxceless a35c557393): the formats of the views
+    /// LOCAL: the formats of the views
     /// [`State::set_targets`] bound (eight targets, then depth), for the
     /// draws' pipelines (`crate::pipeline::host_pipeline_for`).
     target_formats: crate::pipeline::host::TargetFormats,
@@ -1550,7 +1545,6 @@ struct HeapRanges<T>(Vec<Option<(T, u64, u64)>>);
 /// saved is the walk over the slots, not the making of the table: 0.5 ms a
 /// pass from every slot, 0.28 ms from the parts and 0.1 ms more to set a
 /// part's slots (`spans_of_a_pass`, an optimized build, 72,000 slots).
-/// (After XaviFortes/VIctory-RDNA f8eb38d.)
 fn sweep_spans() -> bool {
     crate::toggled!("LEONIDA_SWEEP_SPANS")
 }
@@ -2129,7 +2123,7 @@ const RECHECK_FRAMES: [u64; 5] = [4, 12, 40, 120, 400];
 /// streamed in and rewritten long after their views are written; a change
 /// after the schedule's last look stayed on the card for the rest of the
 /// run, which is the skin that turns black (or red) and stays so. The same
-/// finding as fxceless/victory-fork (after RyanCase94 920423a9, GPL-3.0),
+/// finding as another fork,
 /// there off by default; here on, since a look reads only 48 KiB and only
 /// a changed texture goes up again.
 fn recheck_every() -> u64 {
@@ -2154,9 +2148,7 @@ const PAINTED: u8 = u8::MAX;
 /// again and again 13 to 53 frames after its upload, the schedule's looks,
 /// and between looks shown as it was up to 40 frames before. Here the look
 /// after a change comes in the next frame ([`recheck_soon`]), and then the
-/// schedule began again: 4, 12, 40 frames on. A look reads 48 KiB. After
-/// trustno1-coder/VIctory-NVIDIA cbf5d68d and 76db3ec3 (Chris James, GPL-3.0,
-/// as this), where it is off unless given a number of frames.
+/// schedule began again: 4, 12, 40 frames on. A look reads 48 KiB. Another fork has it off unless given a number of frames.
 fn painted_every() -> u64 {
     static EVERY: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
     *EVERY.get_or_init(|| {
@@ -3362,7 +3354,6 @@ impl State {
                         // console structure whose address is in the buffer
                         // descriptor the title's table holds there (an empty
                         // structure until it is built: every ray misses).
-                        // (Ported from Leslie-d-a/VIctory-NVIDIA-HWRT 61e389e0.)
                         let console_va = t
                             .host
                             .ray_queries
@@ -6638,7 +6629,7 @@ impl State {
     /// the picture without the interface in front of the title's interface composite when the target is
     /// a texture the title presents. `triangle`: one triangle, one instance (the composite's shape).
     /// Only a copy and its barrier are recorded; the draw's preparation makes the target a render
-    /// target again. From trustno1-coder/VIctory-NVIDIA's `before_shown_target` (GPL-3.0-or-later).
+    /// target again.
     fn before_presented_target(&self, list: &HostList, triangle: bool) {
         if self.depth != 0 {
             return;
@@ -7295,7 +7286,6 @@ impl State {
         // Renderer port 1: arguments (or their count) in the title's memory
         // read in place ([`in_place_order`]): clamped alone, right before their
         // execution, never ahead in a batch or window.
-        // Ported from Belobug/VIctory-Belobug-AMD 631400f.
         let alone = (args.in_place() || counter.as_ref().is_some_and(|(s, _)| s.in_place())) && in_place_order();
         if alone {
             self.batch = None;
@@ -7475,7 +7465,7 @@ impl State {
                 && crate::ambient::on()
             {
                 // (The bound of the transparent surfaces' light, `Role::Alpha`, follows its
-                // program here too, as KyleS98/VIctory-Neo a6e85c6 has it.)
+                // program here too)
                 static SAID: std::sync::Once = std::sync::Once::new();
                 SAID.call_once(|| tracing::info!(?role, "a stand-in's program is dispatched indirectly: the pass follows it there"));
                 let recorded = self.ambient(list, p, role);
@@ -7530,7 +7520,7 @@ fn emulated_buffer(emu: &crate::pipeline::host::Emulated) -> Option<u32> {
 }
 
 /// `DispatchX`: the counts are threads (the console's dispatch initiator bit
-/// "use thread dimensions"; DexNom/VIctory bc3cd4b0). Taken for groups, a
+/// "use thread dimensions"). Taken for groups, a
 /// rehydration stage of the structure builder ran up to 64 times its threads
 /// and stored over the structures after its own (runs light-1 to light-9).
 const THREAD_DIMENSIONS: u32 = 0x20;
@@ -8019,7 +8009,7 @@ pub(crate) fn view_kind(view: &View) -> Option<ResourceType> {
     }
 }
 
-/// LOCAL (fxceless a35c557393): the format of a host view of `texture`
+/// LOCAL: the format of a host view of `texture`
 /// whose description names `described`: that one, else the texture's own
 /// (what the host gives a view without a format); 0 if neither is known.
 fn bound_format(texture: Option<&ID3D12Resource>, described: Option<DXGI_FORMAT>) -> u32 {
@@ -8122,7 +8112,7 @@ struct FreshTable {
 /// afresh again in the list, its slots taken, its descriptors copied and its views brought up to date. Known by what
 /// they hold, the slots made for the first are bound for the others in the list, and the title's own slots of each
 /// place are still made a table's, out of the queue of textures picked by index, and the textures read made in place
-/// ([`title_slots_tabled`]). From crossducking/RAZDA4A-XEN (GPL-3.0), its content-addressed tables (wave 15's notes:
+/// ([`title_slots_tabled`]). Its content-addressed tables (wave 15's notes:
 /// the tables' mirroring 24.8 ms a frame to 4.4-10.6); written here anew. Off unless `LEONIDA_CONTENT_TABLES=1`; by
 /// turns under A/B.
 fn content_tables() -> bool {
@@ -8197,8 +8187,7 @@ fn ready_once() -> bool {
 /// `Listed::ready`). The title has a draw's tables at new addresses each time, so every entry of every table it
 /// reads in place looked up its buffer's copy, its texture's host copy and state again at every draw (`readable`
 /// 15 % of the list threads' samples, profile `listdrs`, 2026-11-29). A view of an aliased texture is gone through
-/// again ([`list_alias_exact`]), and one whose staging was put off is not taken as up to date. From
-/// ReZOnGithub/VIctory-lap (GPL-3.0-or-later), its ENTRY_ONCE (1d52e85). On since 2026-11-29: by turns of 4 s
+/// again ([`list_alias_exact`]), and one whose staging was put off is not taken as up to date. On since 2026-11-29: by turns of 4 s
 /// standing (runs d56 and d62, three clean runs) the frame's median -1.59 +-0.39, -0.70 +-0.31 and -0.55 +-0.27 ms,
 /// and a tour with it on (run d60) showed nothing the tours without it do not. `LEONIDA_ENTRY_ONCE=0`: every entry is
 /// brought up to date at every draw, as before; by turns under A/B.

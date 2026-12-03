@@ -1,5 +1,5 @@
 // XGameSaveImpl through QueryApiImpl, called the way xgameruntime.lib's XGameSave* thunks call it: QueryApiImpl with
-// the class id (or a later interface id), one vtable slot with `this` first. Slots follow xgameruntime-docs' layout;
+// the class id (or a later interface id), one vtable slot with `this` first. Slots follow the public runtime docs' layout;
 // arguments, limits and error codes follow the public GDK reference. Saves go to a temporary LEONIDA_SAVE_DIR; no
 // game data, nothing online.
 #include "test_temp_dir.h"

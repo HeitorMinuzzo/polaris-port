@@ -739,7 +739,7 @@ mod tests {
     }
 
     /// A guard page in the source fails the copy, and stays a guard page: the fault that reported it
-    /// cleared the flag, so it is set again. (zocram4cc, TaynanGT/Vice-Tay fa11650.)
+    /// cleared the flag, so it is set again.
     #[test]
     fn a_guard_page_fails_the_copy_and_stays_a_guard_page() {
         assert!(on());

@@ -118,8 +118,7 @@ llvm-mc -triple=amdgcn--amdpal -mcpu=gfx1013 -show-encoding test.asm
 
 A minimal case, with the expected value in the header comment like the existing GPU samples:
 
-```
-; f32_add_nan  hand-written test; expected v2 = 0x7fc00000
+```; f32_add_nan  hand-written test; expected v2 = 0x7fc00000
 v_mov_b32 v0, 0x7f800000      ; +inf
 v_mov_b32 v1, 0xff800000      ; -inf
 v_add_f32 v2, v0, v1
@@ -777,8 +776,7 @@ python -m pytest tests/test_image_fuzz_hw.py
   that as an error instead of reading from a wrong base. The same texels, sizes (8 to 64 per side) and 15 masks as the
   translator run; a seed names the same textures for both.
 - **The T# per family** (`hw_oracle/tsharp.py`, exact words in `tests/test_image_fuzz_hw.py`). Facts from Mesa's AMD
-  register database and `ac_descriptors.c` and LLVM's `SIDefines.h` (MIT / Apache-2.0; own code, see
-  [related_projects.md](related_projects.md)). GFX10 and GFX11 differ here, and GFX12 is a third layout that is not
+  register database and `ac_descriptors.c` and LLVM's `SIDefines.h` (MIT / Apache-2.0; own code). GFX10 and GFX11 differ here, and GFX12 is a third layout that is not
   built (`--oracle hw` on gfx12xx exits 77 with that reason):
 
   | | GFX10 (gfx10xx, RDNA1/2) | GFX11 (gfx11xx, RDNA3 and RDNA3.5) |
@@ -2523,10 +2521,8 @@ modelled faithfully stays a reported skip; it is never approximated silently.
 
 The technique is described in another project's write-ups; no code from them is copied.
 
-- [Xbox Series shaders](https://github.com/realdody/americas-recomp/blob/xbox-series/docs/xbox/XBOX_SHADERS.md),
-  sections "Execution harness" and "A CPU reference for small real shaders".
-- [tools/xbox README](https://github.com/realdody/americas-recomp/blob/xbox-series/tools/xbox/README.md),
-  which describes `exec` and the check against a Python reference.
+- sections "Execution harness" and "A CPU reference for small real shaders".
+- which describes `exec` and the check against a Python reference.
 
 Their reported numbers, as a scale reference only: 183 of 872 compute shaders of 3,000 bytes or less
 gave byte-identical CPU/GPU results, with none differing and 687 skipped; for shaders up to 1,500

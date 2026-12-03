@@ -1,4 +1,4 @@
-//! Ported from Belobug/VIctory-Belobug-AMD d3cf70dc (`crates/victory-loader/src/descriptor_sites.rs`, GPL-3.0),
+//! (`crates/victory-loader/src/descriptor_sites.rs`),
 //! its renderer port #2; the offsets and the bytes checked are those of the 1.0.2.1 executable Leonida's
 //! `hooks.rs` knows (the caller checks the build's hash too, `LoadedImage::is_build_1_0_2_1`).
 //!

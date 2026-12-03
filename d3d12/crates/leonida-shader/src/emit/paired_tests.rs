@@ -1,9 +1,7 @@
 //! The paired form (`paired.rs`, [`super::paired`]) of console wave64 compute programs on a host
 //! of 32-lane waves: hand-written fixtures of what the form must keep exact, each lowered in the
 //! paired form, validated by `dxil.dll` when present, and run on the host GPU when it takes waves
-//! of 32 (NVIDIA). The expected values are what the console computes. Most fixtures are from
-//! TaynanGT/Vice-Tay 5e588e8 `wave64_after_loop.rs` (GPL-3.0; the loop after darkworldhm 08fdf0b,
-//! the encoders after fxceless/victory-fork #993), the others this tree's own wave64 and water
+//! of 32 (NVIDIA). The expected values are what the console computes. Most fixtures are `wave64_after_loop.rs`, the others this tree's own wave64 and water
 //! fixtures, which the other forms could not run on a 32-lane host.
 
 use super::host::{Dispatch, Host, Root, View};
@@ -700,7 +698,7 @@ fn the_console_threads_of_an_8_by_8_group_are_each_given_once() {
     );
 }
 
-/// `LEONIDA_PAIRED_LANES=exact` (after aki-gta6/aki-runtime fe9c736): a console wave's OR taken
+/// `LEONIDA_PAIRED_LANES=exact`: a console wave's OR taken
 /// inside a lane branch ([`super::wave64_tests::program`] with `s_cbranch_scc0`) is no form's
 /// that is exact without a group barrier, so by default each host half-wave is given an OR of
 /// its own (`local waves (APPROXIMATE)`); with `exact` the paired form takes it first, where the
@@ -748,7 +746,6 @@ fn the_paired_form_before_the_approximate_ones_when_asked() {
 /// choice ends with the call. Asked for the wave-wide form instead, the form taken is the
 /// default's (an exact form came first). (No card: which form translates the program. What the
 /// paired form computes for it is `the_water_tile_program_in_the_paired_form_first`.)
-/// After edsuuu/VI-BR-PORT cf3394b.
 #[test]
 fn a_program_named_takes_the_paired_form_first() {
     let native = super::water_tests::tile_program(0, false, true);

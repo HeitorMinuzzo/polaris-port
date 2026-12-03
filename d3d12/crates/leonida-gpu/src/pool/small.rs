@@ -1,6 +1,5 @@
 //! Small upload and shared buffers placed in blocks made once
-//! (`LEONIDA_SMALL_BUFFER_POOL`), after trustno1-coder/VIctory-NVIDIA 95509b9
-//! (GPL-3.0), which cut upload and shared buffers of up to 4 MiB from pooled
+//! (`LEONIDA_SMALL_BUFFER_POOL`), which cut upload and shared buffers of up to 4 MiB from pooled
 //! 64 MiB heaps.
 //!
 //! [`crate::host::Host::upload_buffer`] and

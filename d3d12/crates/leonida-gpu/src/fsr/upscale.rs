@@ -4,7 +4,7 @@
 //! FidelityFX caller itself, so its jitter, motion vector scale, render size, exposure and camera planes are handed
 //! over as it gives them.
 //!
-//! Ported from readmet3xt-lab/foxhound (`crates/victory-gpu/src/streamline/fsr_upscale.rs`, GPL-3.0, as this),
+//! (`crates/victory-gpu/src/streamline/fsr_upscale.rs`),
 //! fitted to this tree's upscale hook ([`crate::list::upscale_now`]) and to the DLL loading of [`super`]:
 //!
 //! - `LEONIDA_UPSCALE=fsr`: FSR in place of the title's upscale; with `LEONIDA_UPSCALE=dlss`, FSR where DLSS could

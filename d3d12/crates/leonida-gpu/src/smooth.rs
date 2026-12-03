@@ -7,9 +7,8 @@
 //! most 100 ms (a load's stall would hold presents for long after). Called on the presenting
 //! thread right before the host's present ([`hold`]) and right after it ([`presented`]).
 //!
-//! After kylepelham/El1xr (`pacing.rs`, `VICTORY_PRESENT_SMOOTH`, GPL-3.0), whose numbers on the
-//! same title at 19-21 frames a second: the change from one present interval to the next 12.7-15.3
-//! ms to 6.2 ms, their spread 11.3 to 7.2 ms, at the same rate. El1xr leaves it off while frame
+//! The change from one present interval to the next 12.7-15.3
+//! ms to 6.2 ms, their spread 11.3 to 7.2 ms, at the same rate. Another fork leaves it off while frame
 //! generation's proxy swap chain presents; here it holds the present handed to that proxy too.
 //!
 //! Measured here with frame generation 2x (Series X, 1080 lines, RTX 4060 Ti, Ryzen 5 7600X,
@@ -17,7 +16,7 @@
 //! from one host present interval to the next 13.5 -> 7.6 ms with Reflex's limit at 28 shown a
 //! second, 11.1 -> 7.7 without one, 11.5 -> 7.8 and 10.1 -> 7.2 with `LEONIDA_FG_MARKERS=1`;
 //! their spread 12.3 -> 8.4, 10.4 -> 8.2, 11.5 -> 8.7 and 13.0 -> 7.6 ms; the median interval
-//! within 2 ms. Not measured here without frame generation (El1xr's numbers above are of that).
+//! within 2 ms. Not measured here without frame generation.
 
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};

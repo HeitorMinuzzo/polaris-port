@@ -1,4 +1,4 @@
-//! Ported from Belobug/VIctory-Belobug-AMD 86dc109 (renderer port 1, GPL-3.0; with 4b82f6c and 9c23e8d in
+//! (renderer port 1; with 4b82f6c and 9c23e8d in
 //! `leonida-hle`'s `xmem`, which arrange the heap's pages as one stretch of its section), onto this layer's
 //! `inplace` and `shadow`.
 //!

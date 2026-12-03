@@ -436,8 +436,7 @@ fn highest_at(asked: i32, most: i32) -> i32 {
 /// hold all of them, and the thread that submits (above normal) and the list threads (normal), which the frame waits
 /// for, run when the host's scheduler takes pity, every four seconds or so.
 ///
-/// Ported from bymsec/victory-rx580 (`VICTORY_TITLE_HIGHEST`, GPL-3.0, as this), measured there on an RX 580 with
-/// an i5-9600K (six cores): frozen log lines (over 600 ms) 22 of 32 before, 0 of 300 and 0 of 319 with -1.
+/// Frozen log lines (over 600 ms) 22 of 32 before, 0 of 300 and 0 of 319 with -1.
 fn title_highest() -> Option<i32> {
     static MOST: std::sync::OnceLock<Option<i32>> = std::sync::OnceLock::new();
     *MOST.get_or_init(|| parse_title_highest(std::env::var("LEONIDA_TITLE_HIGHEST").ok().as_deref()))

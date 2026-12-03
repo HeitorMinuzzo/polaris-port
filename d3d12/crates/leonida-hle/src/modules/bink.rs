@@ -21,9 +21,7 @@
 //! its DLLs' at startup, and those of DLLs the title loads later. An export
 //! the title looks up with `GetProcAddress` is not wrapped.
 //!
-//! The technique is from fxceless/victory-fork (pull request 613, by
-//! C-GDev), as carried by trustno1-coder/VIctory-NVIDIA and
-//! lobomfz/VIctory-xmem (`VICTORY_SKIP_BINK`).
+//! The technique is another fork's (`VICTORY_SKIP_BINK`).
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering};

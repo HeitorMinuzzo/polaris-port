@@ -3,8 +3,7 @@
 // A GDK title names its files on the console's drives, "GAME:\\data\\x.sps" being one in the installed game folder, so
 // the imports it makes of CreateFile*, FindFirstFile*/FindNextFile*/FindClose, GetFileAttributes*/GetFileAttributesEx*,
 // DeleteFile*, CreateDirectory*/RemoveDirectory*, MoveFile*, CopyFile*/CopyFile2 and SetFileAttributes* are answered
-// here (docs/runtime_imports.md, "Console paths and the write overlay"; the prefixes come from ivall/xcl,
-// GPL-2.0-only, as facts). The rules:
+// here (docs/runtime_imports.md, "Console paths and the write overlay"; as facts). The rules:
 //   - "GAME:" (any case, "\\" or "/") maps under --game-dir, "G:\\" is the same folder and "T:\\" a scratch folder in
 //     the overlay (RT-218), <overlay>\\.gta6rt-temp\\<run>, a new one reserved by every process; any other path is a
 //     host path and goes to the host;

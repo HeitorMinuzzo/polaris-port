@@ -282,7 +282,7 @@ with `LEONIDA_AUDIO=silent`.
 ## Console paths and the write overlay
 
 A title's file calls name the console's drives, so `GAME:\data\x.sps` is a file inside the installed game folder.
-[ivall/xcl](https://github.com/ivall/xcl) (GPL-2.0-only; facts only, no code) documents for Xbox Series GDK titles that
+another runtime (facts only, no code) documents for Xbox Series GDK titles that
 `GAME:` maps to the game folder and that writes go to a writable overlay instead of the package, which stays read-only.
 `gta6rt` therefore shims `CreateFileA/W`, `FindFirstFileA/W`/`FindNextFileA/W`/`FindClose`, `GetFileAttributesA/W`,
 `GetFileAttributesExA/W` and `DeleteFileA/W` (`runtime/shims/file_system.cpp`), under `kernel32.dll`, `kernelbase.dll`
@@ -393,9 +393,9 @@ key is not ours and the host registry answers, so a missing key stays missing, a
 value is logged once: `[rt] registry: ConsoleMode answered 0x64 (LEONIDA_DEVICE_TYPE=7)`. `advapi32.dll` is a host
 module in `rt::shims::owns_dll`: `LoadLibrary("advapi32.dll")` still returns the real module.
 
-Credit: the pseudo key design and the value numbers follow VIctory `crates/victory-hle/src/modules/xsystem.rs`
-(`mod device_type`, GPL-3.0-or-later, commit 2849477); `0x68` for the devkit follows xbox-emulator
-`crates/compat/xpal` and `compat-common/src/gdk/hook.rs` (GPL-3.0, commit 0284e83). The test is
+The pseudo key design and the value numbers follow VIctory `crates/victory-hle/src/modules/xsystem.rs`
+(`mod device_type`, commit 2849477); `0x68` for the devkit follows another emulator
+`crates/compat/xpal` and `compat-common/src/gdk/hook.rs`. The test is
 `runtime/test/console_registry_test.cpp` (`ctest -R console_registry`).
 
 ## When an unimplemented import is called
@@ -448,8 +448,7 @@ linked `XGameRuntimeInitialize`. So `xgameruntime.lib`'s thunks `LoadLibraryW` t
 six names at run time. A runtime without `XErrorReport` is refused before any initializer is called: with only the
 five entry points served, the package's own libHttpClient `HCInitialize` returned `0x89240101`
 (`E_GAMERUNTIME_DLL_NOT_FOUND`) and XCurl's `curl_global_init` returned `CURLE_FAILED_INIT`, both called through
-`gta6rt --run` by a stand-in program that loads the two DLLs from the package. xodus-gaming/xgameruntime-docs
-(GPL-3.0) documents the same mechanism for PC GDK titles: `InitializeApiImplEx2` is what
+`gta6rt --run` by a stand-in program that loads the two DLLs from the package. the public runtime docs documents the same mechanism for PC GDK titles: `InitializeApiImplEx2` is what
 `XGameRuntimeInitialize[WithOptions]` calls, and `QueryApiImpl` hands out the runtime's COM classes, whose methods
 mostly correspond one to one to the `xgameruntime.lib` functions. The executable is very likely linked the same way.
 
@@ -466,7 +465,7 @@ initializers succeed offline and log the GDK version and mode once. `QueryApiImp
 `XErrorImpl`, `XNetworkingImpl`, `XSystemImpl`, `XPersistentLocalStorageImpl`, `XPackageImpl`, `XGameImpl`,
 `XGameRuntimeFeatureImpl` and `XSystemAnalyticsImpl` (below), and `XUserImpl`, `XGameSaveImpl`, `XStoreImpl`,
 `XGameEventImpl`, `XGameUiImpl`, `XGameStreamingImpl`, `XDisplayImpl`, `XUserDeviceImpl`, `XAccessibilityImpl` and
-`XLauncherImpl` from xgameruntime-docs' layout (below); for any other class it logs
+`XLauncherImpl` ' layout (below); for any other class it logs
 the class and interface id and returns `0x80070032`, the documented error for a class the runtime doesn't provide, so
 the first boot with the executable lists the classes to implement next. `xgameruntime_test` drives this path through
 the api-set binding `XCurl.dll` uses, and calls the classes `xgameruntime.cpp` serves slot by slot.
@@ -490,7 +489,7 @@ into `0x89240107` and calls an error hook; any other failure is returned as is.
 
 The slots below were read from the thunks statically linked into `libHttpClient.GDK.dll` and `XCurl.dll`
 (disassembled with `llvm-objdump`; no code was run, nothing else read). Every slot called matches, in argument
-count and width, the function at that position of xgameruntime-docs' "Layout" list after IUnknown's three slots:
+count and width, the function at that position of the public runtime docs' "Layout" list after IUnknown's three slots:
 
 | Class | Slots called | Checked against the documented order |
 |---|---|---|
@@ -498,12 +497,12 @@ count and width, the function at that position of xgameruntime-docs' "Layout" li
 | `XErrorImpl` (`IXErrorImpl`, slots 3-5) | 3 (`XCurl.dll`) | slot 3, the docs' `_unknown_`, takes an HRESULT and a pointer: `XErrorReport(HRESULT, const char*)` |
 | `XNetworkingImpl` (`IXNetworkingImpl2`, slots 3-20) | 11-17 (`XCurl.dll`), 3-20 (`libHttpClient.GDK.dll`, each in its documented argument shape, e.g. 18-20 (enum, u64 pointer / u64 / pointer)) | the Utf16 `XNetworkingQuerySecurityInformationForUrl*` trio, `XNetworkingVerifyServerCertificate`, `XNetworkingGetConnectivityHint`, `XNetworkingRegister/UnregisterConnectivityHintChanged` (pointer, bool). Served offline, asked for with `IXNetworkingImpl2`'s id |
 | `XSystemImpl` (`IXSystemImpl5`, slots 3-8 known) | 3-8 (`libHttpClient.GDK.dll`) | 3-5 `XSystemGetConsoleId` / `GetXboxLiveSandboxId` / `GetAppSpecificDeviceId` (size, pointer, pointer each), 6 `XSystemHandleTrack` (two pointers, IXSystemImpl3), 7 `XSystemIsHandleValid` (pointer), 8 `XSystemAllowFullDownloadBandwidth` (bool, IXSystemImpl4); IXSystemImpl2 and 5 add no known method. Served offline |
-| `XPersistentLocalStorageImpl` (`IXPersistentLocalStorageImpl3`, slots 3-8) | none called (the table of ids only) | slots 3-7 are `XPersistentLocalStorageGetPathSize` / `GetPath` / `GetSpaceInfo` / `PromptUserForSpaceAsync` / `PromptUserForSpaceResult`, slot 8 `XPersistentLocalStorageMountForPackage` (IXPersistentLocalStorageImpl3). Slots from the public xgameruntime-docs and Wine IDL, not measured in a caller. Served offline: the folder is `<overlay>\.gta6rt-persistent`, which `GAME:` does not see, the quota is the 2048 MB of `MicrosoftGame.Config`, a prompt for space the quota holds succeeds, and `MountForPackage` is `E_NOTIMPL` |
+| `XPersistentLocalStorageImpl` (`IXPersistentLocalStorageImpl3`, slots 3-8) | none called (the table of ids only) | slots 3-7 are `XPersistentLocalStorageGetPathSize` / `GetPath` / `GetSpaceInfo` / `PromptUserForSpaceAsync` / `PromptUserForSpaceResult`, slot 8 `XPersistentLocalStorageMountForPackage` (IXPersistentLocalStorageImpl3). Slots from the public the public runtime docs and Wine IDL, not measured in a caller. Served offline: the folder is `<overlay>\.gta6rt-persistent`, which `GAME:` does not see, the quota is the 2048 MB of `MicrosoftGame.Config`, a prompt for space the quota holds succeeds, and `MountForPackage` is `E_NOTIMPL` |
 | `XPackageImpl` (`IXPackageImpl3`, `IXPackageImpl4`) | 3-19, 22, 24-27, 30, 32-34, 37-40 (`libHttpClient.GDK.dll`); 3-7, 9, 12, 14, 16-19, 25, 26, 34, 37-39 (the retail executable, as `IXPackageImpl4`) | slots 3-34 are IXPackageImpl's 32 entries, 35-38 IXPackageImpl2's 4, 39-40 IXPackageImpl3's 2, 41 IXPackageImpl4's `XPackageGetPackageKind`. Served offline: 3 identifier, 4 packaged process, 5-10 installation monitor (create, close, progress complete, no update, progress registration, unregister), 11 user locale, 12-19 chunks of the fully installed package (every selector Ready, declared languages enumerated, install order / install / async install complete at once with a monitor, 0-byte download estimate, uninstall accepted with nothing removed; ported from VIctory's xpackage.rs), 22 unregister installed, 23-26 mount / path size / path / close, 34 uninstall package, 37-38 mount with UI (a mapped content package mounts, any other completes with `E_GAMEPACKAGE_NO_PACKAGE_IDENTIFIER`), 39 `XPackageEnumeratePackages` (S_OK, the callback never runs: no content packages to list; VIctory answers the title's call the same way); the rest log once and return `E_NOTIMPL` |
 | `XGameImpl` (`IXGameImpl3`, slots 3-5) | none in the package's DLLs (`libHttpClient.GDK.dll` holds its id only in the linked id table); the executable's requests are unmeasured | from the xgameruntime IDL: 3 `XGameGetXboxTitleId` (pointer), 4 `XLaunchNewGame` (two strings and a user handle, `void`), 5 `XLaunchRestartOnCrash` (string, u32). Served offline: the title id is `MicrosoftGame.Config`'s `<TitleId>` (`E_FAIL` without one), a new game launch is logged and ignored, a crash restart succeeds with nothing registered |
 
-**Two layout sources, and where they differ.** Besides xgameruntime-docs (GPL; facts only), the LGPL
-`include/*.idl` of xodus-gaming/xgameruntime (from the Wine project) declares each interface with its methods in
+**Two layout sources, and where they differ.** Besides the public runtime docs (GPL; facts only), the LGPL
+`include/*.idl` of another fork (from the Wine project) declares each interface with its methods in
 order. Compared class by class, the two agree exactly wherever the docs list no `_unknown_` slot: `XGameSaveImpl`'s 30
 methods, `XGameImpl`'s 3, `XStoreImpl`'s 81 (to `IXStoreImpl6`). Where the docs list one, the IDL is not consistent:
 for `XErrorImpl` it keeps the slot as `HRESULT __PADDING__()`, so the two still line up, but for `XUserImpl` (the
@@ -522,7 +521,7 @@ certificate check fails the same way, the two change registrations send the one 
 documents (on the queue's completion port, the process queue when none is given: the hint above, or port 0) and
 none after, and the three `IXNetworkingImpl2` additions are `E_NOTIMPL`.
 
-`XUserImpl` (`runtime/shims/xgameruntime_user.cpp`) is served from xgameruntime-docs' layout alone. No package DLL
+`XUserImpl` (`runtime/shims/xgameruntime_user.cpp`) is served ' layout alone. No package DLL
 calls an `XUser*` slot (`libHttpClient.GDK.dll` only holds the GUID table). The executable links thunks for
 `IXUserImpl` slots 3-5, 7-14, 19-25 and 33-34 and `IXUserGamertagImpl` slot 3 (`tools/gdk_runtime_calls.py`, from the
 file alone): none of the slots logged on first use below, and of the offline failures only the token-and-signature
@@ -658,7 +657,7 @@ on the executable, the rest is not:
 Two more classes are served from `tools/gdk_runtime_calls.py`'s measurement of `libHttpClient.GDK.dll` (it finds the
 thunks in the code without running it and prints, per class, the interface id asked for, the slots called and the
 argument count each passes after `this`). Their thunks are in the DLL but nothing in it calls them; a title linked with
-the same `xgameruntime.lib` gets the same thunks. Every slot is the function at that position of xgameruntime-docs'
+the same `xgameruntime.lib` gets the same thunks. Every slot is the function at that position of the public runtime docs'
 layout with the documented argument count, and each behaves as Microsoft's reference page for that function says
 (`runtime/shims/xgameruntime.cpp` cites both):
 
@@ -671,7 +670,7 @@ Not served yet, though `libHttpClient.GDK.dll` has thunks for them: `XAppCapture
 among others.
 
 Which classes the package's GDK modules reference, from a byte search for the class and interface GUIDs that
-xgameruntime-docs lists (16-byte in-memory form, every `.dll` of the package; counts only, nothing else read):
+the public runtime docs (16-byte in-memory form, every `.dll` of the package; counts only, nothing else read):
 
 | Module | Runtime classes referenced (highest interface id present) |
 |---|---|
@@ -739,7 +738,7 @@ It finds the helper the thunks share (the call a known id's `lea` feeds, after w
 called), takes every call to it as a thunk, reads the class and interface ids loaded into `rcx` and `rdx` (an id the
 table doesn't know is listed as unknown) and records each slot called up to `Release`, within the thunk's
 `.pdata` function or a byte window without one. The slots are named from `tools/gdk_runtime_classes.json`: the ids,
-inheritance and method order of xodus-gaming/xgameruntime-docs (GPL-3.0; facts only), made with
+inheritance and method order of the public runtime docs (facts only), made with
 `python -I tools/gen_gdk_runtime_classes.py <docs clone>`. An interface's slot table is its chain's methods, base
 first, from slot 3. For each class the report says whether `runtime/shims/xgameruntime.cpp` has its class id (a
 `constexpr GUID k...Class`), and for each thunk whether anything in the image reaches it: a call, tail jump, address
@@ -757,7 +756,7 @@ Measured on the package's DLLs (counts and slots only):
 
 `libHttpClient.GDK.dll` is incrementally linked (its entry point is a `jmp rel32` stub), and an incremental link
 doesn't remove unreferenced functions (`/INCREMENTAL` turns `/OPT:REF` off): it carries 404 thunks and calls 15. Two
-interface ids its thunks ask for are not in xgameruntime-docs: one of `XGameSaveImpl` (slots 33-49, after the 30 of
+interface ids its thunks ask for are not: one of `XGameSaveImpl` (slots 33-49, after the 30 of
 `IXGameSaveImpl3`'s chain) and one of `XGameStreamingImpl` (slots 3-6). The report prints them.
 
 Limits:
@@ -772,7 +771,7 @@ Limits:
 - "Served" means the shim has the class id. It doesn't say that each slot does more than log, nor that
   `QueryApiImpl` accepts the interface id the thunk passes; the report marks each request whose interface id is not
   the class id.
-- Names are as complete as xgameruntime-docs: an *unknown* entry keeps its slot unnamed, and a slot past an interface
+- Names are as complete as the public runtime docs: an *unknown* entry keeps its slot unnamed, and a slot past an interface
   without a documented layout is unknown.
 
 A title that calls `LoadLibrary*`, `GetModuleHandle*`, `GetProcAddress` or `FreeLibrary` on one of the package's

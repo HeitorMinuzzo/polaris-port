@@ -17,7 +17,7 @@
 //
 // Ported with credit from VIctory crates/victory-hle/src/modules/xsystem.rs (mod device_type, commit 2849477,
 // GPL-3.0-or-later): the pseudo-key design and the way a null buffer, the size and the type are answered. The
-// hook in xbox-emulator crates/compat/compat-common/src/gdk/hook.rs (commit 0284e83, GPL-3.0) did the same with
+// hook crates/compat/compat-common/src/gdk/hook.rs did the same with
 // an import patch. Written here in C++ against the documented RegQueryValueExW contract.
 #include <windows.h>
 

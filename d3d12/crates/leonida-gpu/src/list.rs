@@ -187,8 +187,7 @@ pub(crate) type External = Box<dyn FnOnce(&crate::host::HostList) -> bool + Send
 
 /// Runs `work` at this place of title list `this`: now, or, with
 /// `LEONIDA_THIN=1`, when the list's calls are translated (in their order).
-/// False if the list records nowhere. (After trustno1-coder/VIctory-NVIDIA's
-/// `list::external`.)
+/// False if the list records nowhere.
 #[cfg(windows)]
 pub(crate) fn external(this: This, work: External) -> bool {
     if this.is_null() {
@@ -973,9 +972,7 @@ fn host_barrier(list: &crate::host::HostList, b: &Barrier) -> Option<Barrier> {
 ///
 /// The tiled lighting writes its material classes through the depth plane, so with the barrier on one twin a
 /// later pass could read classes still being written, or the frame before's, and the deferred lighting shaded
-/// tiles with the wrong class: a dark patch with blocky edges on a wall. After KyleS98/VIctory-Neo d533ce6, taken
-/// there from sub-north/Subsystem 664d7ec6 ("Wait for a depth plane's twin in a UAV barrier", GPL-3.0), whose
-/// tracer (gtport646, on an RTX 4090) saw the patch in 2 launches of 5 before and in none of 25 after.
+/// tiles with the wrong class: a dark patch with blocky edges on a wall.
 #[cfg(windows)]
 fn plane_twin_barrier(b: &Barrier) -> Option<Barrier> {
     use windows::core::Interface;
@@ -1412,7 +1409,6 @@ impl Shape {
 /// such a copy to the destination is the fork's reading of what the title
 /// does, not something measured on a console.
 ///
-/// From edsuuu/VI-BR-PORT 7377418 (edsuuu), GPL-3.0.
 #[cfg(windows)]
 fn copy_clip() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
@@ -2328,8 +2324,8 @@ extern "system" fn allocate_upload(this: This, size: u64, alignment: u64) -> *mu
 ///
 /// `LEONIDA_SAMPLE_MASK=0`: ignored, as before.
 ///
-/// From trustno1-coder/VIctory-NVIDIA 0938dd9 ("Sample mask: masked draws discard the pixels
-/// OMSetSampleMaskX leaves out", GPL-3.0-or-later). Here the masked pixel shader reads the
+/// Masked draws discard the pixels
+/// OMSetSampleMaskX leaves out"). Here the masked pixel shader reads the
 /// position from the row the vertex or mesh shader writes it in (there: after its other inputs,
 /// which the host refuses to link where the vertex shader writes it first), and the twin follows
 /// the formats of the bound targets as the title's pipeline does.
@@ -3132,7 +3128,6 @@ mod tests {
         assert_eq!(stale(std::iter::empty(), 40_000, 30_000), 0);
     }
 
-    /// After edsuuu/VI-BR-PORT 7377418.
     #[test]
     fn a_compression_scratch_is_cut_to_the_level_it_is_copied_into() {
         // The decoration bake's BC1 result (128x128, 8 levels) and its

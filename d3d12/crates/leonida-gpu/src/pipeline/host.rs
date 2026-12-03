@@ -109,9 +109,7 @@ impl Default for GraphicsState {
 /// 1,400). The tonemap's own 3D lookups decode to linear samplers; what read
 /// them unfiltered was the NVIDIA driver, which restores a pipeline stored in
 /// the pipeline library with the places its static samplers had in the run
-/// that stored it (trustno1-coder/VIctory-NVIDIA 7fa0e95, reproduced there;
-/// Spaghetih/victory-sley-fork 63714f3 found the same: any change of the
-/// composite's root signature, or a new library, took the bands away). Such
+/// that stored it (reproduced there; or a new library, took the bands away). Such
 /// pipelines are in the library by the places of their samplers since, or
 /// not at all ([`super::places`]), so the setting is kept for the
 /// composite's programs alone, as a second guard.
@@ -256,7 +254,7 @@ fn host_rasterizer(r: &D3D12_RASTERIZER_DESC) -> D3D12_RASTERIZER_DESC {
     D3D12_RASTERIZER_DESC { ConservativeRaster: D3D12_CONSERVATIVE_RASTERIZATION_MODE_OFF, ..*r }
 }
 
-/// LOCAL (fxceless a35c557393, `VICTORY_TARGET_VARIANTS`): the formats of
+/// LOCAL (`VICTORY_TARGET_VARIANTS`): the formats of
 /// what a draw draws into, as the host has them: the eight render targets
 /// (0 where there is none), then depth (0 for none).
 pub(crate) type TargetFormats = [u32; 9];
@@ -264,8 +262,7 @@ pub(crate) type TargetFormats = [u32; 9];
 /// Whether a draw into views of the formats `bound` cannot go to the host
 /// with a pipeline that declares `declared`: a render target slot for which
 /// the pipeline declares a format has a view of another format bound. On
-/// the console the view's format rules (fxceless run 289: a full-screen
-/// zoom and blur declaring R10G10B10A2_UNORM drawn into R11G11B10_FLOAT);
+/// the console the view's format rules;
 /// on the host that draw is an invalid call, undefined without the debug
 /// layer. Empty slots, views in undeclared slots and depth do not count.
 pub(crate) fn formats_differ(declared: &TargetFormats, bound: &TargetFormats) -> bool {
@@ -345,7 +342,7 @@ impl Clone for GraphicsState {
 impl GraphicsState {
     /// Whether the draws are a pass over the screen: no vertex input, no
     /// depth or stencil, a target. Such passes fill tables once; their shaders
-    /// are few. (After Belobug/VIctory-Belobug-AMD 18e57db8.)
+    /// are few.
     pub(crate) fn screen_pass(&self) -> bool {
         self.inputs.is_empty()
             && (self.depth_format == DXGI_FORMAT_UNKNOWN
@@ -782,8 +779,7 @@ pub(crate) struct HostPipeline {
 /// translation's vertex shader with the pixel stage, and this is the compute form of the mesh
 /// program, bound with the draw's root arguments. A dispatch of x groups runs the compute form
 /// over the slots of the output buffer (`crate::host::Host::mesh_emu_buffer`), then draws them,
-/// as many times as the buffer needs. After Simo (@Nharzallah)'s SimLauncher source as
-/// bymsec/victory-rx580 carries it (GPL-3.0-or-later), on EduBertozzi's design.
+/// as many times as the buffer needs.
 pub(crate) struct Emulated {
     /// The compute pipeline: the mesh stage only.
     pub(crate) cs: HostPipeline,

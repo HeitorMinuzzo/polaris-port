@@ -1,5 +1,5 @@
 // XUserImpl through QueryApiImpl, called the way xgameruntime.lib's XUser* thunks call it: QueryApiImpl with the
-// class id (or a later interface id), one vtable slot with `this` first. Slots follow xgameruntime-docs' layout;
+// class id (or a later interface id), one vtable slot with `this` first. Slots follow the public runtime docs' layout;
 // arguments and expected values follow the public GDK reference. No game data; nothing online.
 //
 //   xgameruntime_user_test                          the offline user, its handles, gamertag "Player"

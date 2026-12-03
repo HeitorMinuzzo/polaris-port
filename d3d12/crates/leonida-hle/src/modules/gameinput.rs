@@ -280,8 +280,7 @@ const PAD_LOOK: Duration = Duration::from_millis(1);
 
 /// Leonida: whether the poll thread looks at the pads every [`PAD_LOOK`] and reads the host at once when one
 /// moved (XInput's packet numbers, the Sony readers' counts), the keyboard and mouse every [`POLL`] as before
-/// (`LEONIDA_PAD_QUICK=0`: everything every [`POLL`]). A press waited up to 8 ms for the next poll. After
-/// voidopcode/vilocity 3eda937 (GPL-3.0), whose poll thread does the same.
+/// (`LEONIDA_PAD_QUICK=0`: everything every [`POLL`]). A press waited up to 8 ms for the next poll. Another fork's poll thread does the same.
 fn pad_quick() -> bool {
     static ON: LazyLock<bool> = LazyLock::new(|| std::env::var_os("LEONIDA_PAD_QUICK").is_none_or(|v| v != "0"));
     *ON

@@ -265,7 +265,7 @@ fn run_cases_on(
     assert!(ran > 0, "no SM 6.6 device available ({devices:?})");
 }
 
-/// Leonida: s_min/s_max set SCC when the first source wins (Vice-Tay 3c83a33, GPL-3.0).
+/// Leonida: s_min/s_max set SCC when the first source wins.
 #[test]
 fn scalar_min_max_set_scc_when_the_first_source_wins() {
     // Expected flags in signed-min, unsigned-min, signed-max, unsigned-max order.
@@ -291,7 +291,7 @@ fn scalar_min_max_set_scc_when_the_first_source_wins() {
 }
 
 /// Leonida: s_lshl{1..4}_add_u32 set SCC to the carry out of `(a << n) + b`: bits shifted
-/// out of `a`, or the add wrapping (ReVIctory 9c99926 as vilocity eaa934e has it, GPL-3.0).
+/// out of `a`, or the add wrapping.
 #[test]
 fn scalar_shift_adds_set_scc_to_their_carry() {
     // Expected flags for n = 1, 2, 3, 4.
@@ -317,7 +317,7 @@ fn scalar_shift_adds_set_scc_to_their_carry() {
 }
 
 /// Leonida: float-to-integer conversions as RDNA 2 makes them, NaN to 0 and past the range
-/// its end (ReVIctory a892756 as vilocity eaa934e has it, GPL-3.0): the operand is clamped
+/// its end: the operand is clamped
 /// before the DXIL conversion, which is undefined out of range.
 #[test]
 fn float_to_integer_conversions_saturate() {
@@ -344,8 +344,7 @@ fn float_to_integer_conversions_saturate() {
     }
 }
 
-/// Leonida: v_div_fixup_f32's zero cases (0/y, x/inf) come before a NaN quotient's infinity
-/// (cool_fox 2b2b00fa, VIctory-NVIDIA feb90ade, as vilocity 83bcc2a has it; GPL-3.0).
+/// Leonida: v_div_fixup_f32's zero cases (0/y, x/inf) come before a NaN quotient's infinity.
 #[test]
 fn division_fixup_puts_zeros_before_a_nan_quotient() {
     const NAN: u32 = 0x7FC0_0000;
@@ -1028,8 +1027,7 @@ fn v_cmp_lg_is_false_for_nan() {
 
 /// Leonida: every f32 compare tells a NaN by its bits (`LEONIDA_NAN_EXACT`, on), so the driver's
 /// fast math cannot fold its NaN case away: ordered compares are false with a NaN, unordered ones
-/// true, `o` and `u` say whether there is one (RDNA2 ISA). After voidopcode/vilocity 598050b
-/// (INFIERNOXIII, GPL-3.0-or-later), its `float_compares_with_nan_on_the_device`.
+/// true, `o` and `u` say whether there is one (RDNA2 ISA). After another fork's `float_compares_with_nan_on_the_device`.
 #[test]
 fn float_compares_with_nan_on_the_device() {
     super::lower::TEST_NAN_EXACT.set(Some(true));
@@ -1932,8 +1930,7 @@ fn lds_subtract_body(negated_add: bool, old: bool) -> Vec<u32> {
     body
 }
 
-/// An atomic subtract on group-shared memory is a compare-exchange loop (NVIDIA's compiler refused
-/// the `atomicrmw sub` and an add of `0 - x`: voidopcode/vilocity 5c8149f): `ds_sub_u32` and an add of
+/// An atomic subtract on group-shared memory is a compare-exchange loop: `ds_sub_u32` and an add of
 /// a negation give the old value back and leave the dword less the value, wrapping.
 #[test]
 fn lds_subtracts_return_the_old_value_and_subtract() {
@@ -2443,8 +2440,7 @@ fn nvidia_card() -> bool {
 /// Leonida: on an NVIDIA card each of [`super::host_float`]'s forms gives, to the bit, what the forms
 /// spelled out for every host give (any NaN for a NaN), for zeros of either sign, ones, tiny, huge and
 /// subnormal values, infinities and no number, among them products of numbers that are not 0 rounding to
-/// a zero of either sign. A form that does not is named with its bits. After KyleS98/VIctory-Neo e23accf
-/// (from readmet3xt-lab/foxhound 9b11fac5, GPL-3.0), whose test this is in Leonida's words; skipped on
+/// a zero of either sign. A form that does not is named with its bits. Another fork's test, in Leonida's words; skipped on
 /// another vendor's card or a software adapter, where the host's FMax and FMin need not order the zeros
 /// as NVIDIA's do.
 #[test]
@@ -2908,7 +2904,7 @@ fn typed_non_d16_table_load_preserves_integer_bits() {
 
 /// `v_fmac_f32` in the VOP3 encoding takes `neg[2]` (`-acc`) and `abs[2]` (`|acc|`) on its
 /// accumulator, the destination register (upstream #3158). The rows are measured on RDNA2
-/// (gfx1031, IEEE mode off, f32 denormals flushed) as published by the AnyPS5 project
+/// (gfx1031, IEEE mode off, f32 denormals flushed) as published
 /// (`VFmacF32AccumulatorModifiers.cpp`, 85129d854d); a NaN is compared as any NaN, as hosts
 /// give NaNs bits of their own.
 #[test]

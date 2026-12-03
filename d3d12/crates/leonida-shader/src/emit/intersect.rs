@@ -47,8 +47,7 @@ thread_local! {
 /// title's own builder never runs, so a traversal loop left unlifted would walk
 /// console structures nobody wrote (garbage nodes, a walk that may not end: a
 /// device removal). Otherwise `LEONIDA_BVH_MISS=1` asks for it while the
-/// title's builder is off. (After trustno1-coder/VIctory-NVIDIA 0721b910 and
-/// 41c11df7.) Part of the translation: the shader cache keys on it.
+/// title's builder is off. Part of the translation: the shader cache keys on it.
 pub(in crate::emit) fn bvh_miss() -> bool {
     #[cfg(test)]
     if TEST_MISS.get() {

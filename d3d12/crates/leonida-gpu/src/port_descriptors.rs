@@ -3,9 +3,7 @@
 //! every changed heap page goes (`LEONIDA_PORT_DESCRIPTORS=1`, off by
 //! default; read in [`on`]).
 //!
-//! Ported from Belobug/VIctory-Belobug-AMD d3cf70dc (`crates/victory-gpu/src/port_descriptors.rs`, GPL-3.0;
-//! introduced there in 9997d25, with the memcpy marks of 4cb90be and the disjoint parts of 4ad8527), mapped
-//! onto this layer's `descriptor::sync_heaps`: its parts must be apart from one another and are made here by
+//! Its parts must be apart from one another and are made here by
 //! [`plan_parts`], which also coalesces runs of marked slots into fewer, larger reads.
 //!
 //! What the title does (game_scarlett_master.exe 1.0.2.1; `leonida-loader`'s

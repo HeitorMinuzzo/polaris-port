@@ -90,7 +90,7 @@ pub const VIEW_INTEGER: u32 = 1 << 31;
 pub const VIEW_SIGNED: u32 = 1 << 30;
 /// Dwords of the [`SLOT_STRIDES`] buffer: heap indices are clamped to it.
 pub const SLOT_STRIDES_COUNT: u32 = 1 << 21;
-/// LOCAL (port of fxceless/victory-fork PR #1216, GamingRipperDoc): the
+/// LOCAL: the
 /// [`SLOT_STRIDES`] dword of a slot that holds a constant buffer view (a
 /// stride no buffer has, no kind bits). A program reads a slot it picks as a
 /// constant buffer only where this mark is; a slot whose dword is 0 holds
@@ -202,7 +202,7 @@ pub const USER_PACK_GROUPS: u32 = 0x109;
 /// pixel `i` of each 2x2 quad is drawn, `i` = `x & 1 | (y & 1) << 1` in render-target pixels
 /// ([`quad_place`]). The console's `OMSetSampleMaskX` gives each pixel of the quad 16 sample bits;
 /// a host target of one sample keeps the pixel whose sample 0 bit is set ([`quad_pixels`]). The
-/// metadata's `slot` and `dword` are 0. (0x108 in trustno1-coder/VIctory-NVIDIA, where it was
+/// metadata's `slot` and `dword` are 0. (where it was
 /// free; here it is [`USER_PACK_Y`].)
 pub const USER_PIXEL_MASK: u32 = 0x10a;
 
@@ -283,7 +283,6 @@ pub(crate) mod flags {
 }
 
 /// DXIL `dx.op.rayQuery_*` opcodes (SM 6.5/6.6, DXR 1.1).
-/// (Ported from Leslie-d-a/VIctory-NVIDIA-HWRT 570a7f7c; original by dakisback2 85b0b11b.)
 #[allow(dead_code)]
 pub(crate) mod rq_op {
     pub const ALLOCATE: u32 = 178;

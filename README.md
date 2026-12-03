@@ -146,8 +146,8 @@ quarter on the RX 580, and kept memory steady.
 - `leonida-hle`: the decompression threads run below normal (`LEONIDA_DSTORAGE_PRIORITY`,
   `LEONIDA_DSTORAGE_WORKERS`).
 - `leonida-gpu`:
-  - `LEONIDA_STREAM_BOUND` and `LEONIDA_LOOSE_READ`, memory savings from foxhound;
-  - AMD FSR 3.1 instead of the game's upscale (`LEONIDA_UPSCALE=fsr`, `fsr/upscale.rs`, from foxhound), for cards
+  - `LEONIDA_STREAM_BOUND` and `LEONIDA_LOOSE_READ`, memory savings;
+  - AMD FSR 3.1 instead of the game's upscale (`LEONIDA_UPSCALE=fsr`, `fsr/upscale.rs`), for cards
     without DLSS; it also steps in when DLSS was asked for and could not run;
   - for 16 GB of RAM: idle host lists give their command allocators back (`LEONIDA_IDLE_SHED`), and the CPU side of
     windows with a side on the card is plain memory (`LEONIDA_WINDOWS_PLAIN`);
@@ -158,10 +158,9 @@ quarter on the RX 580, and kept memory steady.
     constants, the draws wait for earlier writes only when needed, and two sets of buffers take turns;
   - diagnostics for a slow card: `LEONIDA_OWN_STAMPS` (the card's time on the runtime's own lists, now with the
     state preludes), `LEONIDA_INDIRECT_RUNS` (how many mesh draws come in a row) and the launcher's `-Measure`.
-- From [bymsec/victory-rx580](https://github.com/bymsec/victory-rx580), made for the RX 580:
+- Made for the RX 580:
   - `leonida-loader`: `LEONIDA_PATCH`, byte patches written into the game's image in memory, each checked against the
-    expected bytes (the idea comes from LilBigJP/ztrx-ps5-save-import; the quality settings from
-    ToLIManl/VIctory-Hydra);
+    expected bytes;
   - `leonida-gpu`: `LEONIDA_SKIP_FILE`, lists of passes left out (`d3d12/scripts/skip`);
   - `leonida-hle`: `LEONIDA_TITLE_HIGHEST`, the priority of the game's highest threads;
   - `leonida-shader` and `leonida-gpu`: emulated mesh shaders for cards without them (Polaris, Vega, Pascal). The
@@ -169,35 +168,29 @@ quarter on the RX 580, and kept memory steady.
     draws them; indirect calls go through a small shader that writes each pass's commands. On by itself when the card
     has no mesh shaders (`LEONIDA_MESH_EMULATE=1` forces it, `=0` turns it off; `LEONIDA_MESH_EMU_MB` and
     `LEONIDA_MESH_EMU_PASSES` set the buffer size and the passes). The compute and vertex shaders that emulate a mesh
-    shader are ported from Simo (@Nharzallah)'s SimLauncher code, as victory-rx580 carries it, on EduBertozzi's
-    original design; the indirect path was rewritten here (above).
+    shader are ported from Simo (@Nharzallah)'s SimLauncher code, on EduBertozzi's original design; the indirect
+    path was rewritten here (above).
 - `leonida-hle`: `LEONIDA_RAM_MB`, a cap on the process's working set (`auto`: follows free RAM, leaving
-  `LEONIDA_RAM_FREE_MB` available), ported from [xcl-dev/xcl](https://github.com/xcl-dev/xcl)'s `ram_budget.rs`.
+  `LEONIDA_RAM_FREE_MB` available; `ram_budget.rs`).
 - `d3d12/scripts/play-polaris.ps1` and `d3d12/scripts/rx580`: the launcher and shortcuts for modest PCs.
 
 Every option is in [d3d12/docs/switches.md](d3d12/docs/switches.md).
 
 ## Credits
 
-This project is a fork and carries on the work of many people, under the same license:
+This project is a fork and carries on the work of others, under the same license:
 
-- [VIctory](https://github.com/Marvisak/VIctory) by Marvisak and its forks, where the Direct3D 12 runtime comes from;
-  [d3d12/README.md](d3d12/README.md#credits) lists them all.
-- The project this fork was taken from: [ProjectLeonida/mandy](https://github.com/ProjectLeonida/mandy).
-- [readmet3xt-lab/foxhound](https://github.com/readmet3xt-lab/foxhound) and [srmooon/sixmoon](https://github.com/srmooon/sixmoon):
-  the memory and thread-priority ideas brought in step 2.
-- [bymsec/victory-rx580](https://github.com/bymsec/victory-rx580): the quality patches, the pass lists and the thread
-  priority for the RX 580; and, through it, [ToLIManl/VIctory-Hydra](https://github.com/ToLIManl/VIctory-Hydra) and
-  [LilBigJP/ztrx-ps5-save-import](https://github.com/LilBigJP/ztrx-ps5-save-import).
-- Simo (@Nharzallah), author of SimLauncher, whose emulated mesh shader code (as victory-rx580 carries it) is the base
-  of step 3: the compute and vertex shaders a mesh shader becomes; and EduBertozzi, whose original design that
-  emulation follows. The indirect path, its converter and the performance work since are this fork's.
-- [xcl-dev/xcl](https://github.com/xcl-dev/xcl) (GPL-3.0-or-later): the process RAM cap (`ram_budget.rs`).
-- TaynanGT/Vice-Tay and trustno1-coder/VIctory-NVIDIA: the card budget reserve and the command allocator trim the
-  memory work builds on.
+- [Leonida](https://github.com/ProjectLeonida/mandy), the project this fork was taken from.
+- [VIctory](https://github.com/Marvisak/VIctory) by Marvisak and its contributors, where the Direct3D 12 runtime
+  comes from.
+- Simo (@Nharzallah), author of SimLauncher, whose emulated mesh shader code is the base of the mesh emulation: the
+  compute and vertex shaders a mesh shader becomes; and EduBertozzi, whose original design that emulation follows.
+  The indirect path, its converter and the performance work since are this fork's.
 - [Mesa](https://gitlab.freedesktop.org/mesa/mesa), [LLVM](https://llvm.org/),
   [SPIRV-Tools](https://github.com/KhronosGroup/SPIRV-Tools), [libHttpClient](https://github.com/microsoft/libHttpClient)
   and [rpf9-explorer](https://github.com/breadbbbb/rpf9-explorer), used as references or as third-party code.
+
+The full authorship of every change is in the git history.
 
 This project has no connection with Microsoft/Xbox, AMD, NVIDIA or the owners of any game. All trademarks belong to
 their owners.

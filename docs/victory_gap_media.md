@@ -3,8 +3,7 @@
 Every export or method VIctory serves in its media and input modules
 (`victory/crates/victory-hle/src/modules/`: `apu.rs`, `audio.rs`, `audio/capture.rs`, `dsp.rs`, `media.rs`,
 `speech.rs`, `gameinput.rs`, `gameinput/dualsense.rs`, `gameinput/movement.rs`), set against what Leonida did with it,
-and what this branch (`port/gap-media`) changed. VIctory is GPL-3.0-or-later, by Marvisak and contributors (DexNom
-fork); every port names the VIctory file it comes from. Nothing here was checked against the game: no game files were
+and what this branch (`port/gap-media`) changed. VIctory is by Marvisak and contributors; every port names the VIctory file it comes from. Nothing here was checked against the game: no game files were
 read or run, and every test is synthetic.
 
 Status: **same** (Leonida already matched VIctory), **ported** (on this branch), **left** (with the reason).

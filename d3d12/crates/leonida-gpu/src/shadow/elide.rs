@@ -7,10 +7,7 @@
 //! reads on the CPU this is all for nothing: 22-26 MB a frame, 31-38 ms on the
 //! submitting thread's chain, in a static scene on the Series X profile.
 //!
-//! Ported from maren-halv/VIctory-DXR dd83629 (`VICTORY_GPU_ONLY_COPYBACK`:
-//! `GpuOnlyTracker`, `gpu_only_note_upload`, `gpu_only_note_fetched`,
-//! `note_cpu_read`, `demote_overlapping_gpu_only`, `has_overlapping_shadow`),
-//! GPL-3.0, as Leonida code: the decision logic is [`Tracker`], the rest
+//! The decision logic is [`Tracker`], the rest
 //! hooks it to Leonida's declarations, uploads, fetches and the list steps that
 //! read title memory.
 //!

@@ -14,6 +14,7 @@ Opções extras vão depois do nome, por exemplo `Jogar.cmd -Log -ScratchFloor -
 | `Diagnostico-Completo.cmd` | DRED completo (`-Dred full`): mais lento e usa muita RAM, mas nomeia o comando exato |
 | `Teste-SemIndireto.cmd` | Emulação de mesh ligada, sem as execuções indiretas dela (teste de travamento) |
 | `Teste-SemDesenhoEmulado.cmd` | Emulação de mesh calcula, mas não desenha (se travar mesmo assim, o problema é do cálculo) |
+| `Teste-MeshUmPixel.cmd` | Desenhos de mesh rodam os shaders, mas pintam só 1 pixel (se não travar, o problema é a quantidade de pixels que eles cobrem) |
 | `Teste-SemMesh.cmd` | Emulação de mesh desligada (teste de travamento; falta geometria) |
 | `pagefile-late.ps1` | Ativa um arquivo de paginação num segundo disco que o Windows não cria no boot (veja o começo do arquivo) |
 

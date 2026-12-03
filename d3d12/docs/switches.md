@@ -6,7 +6,7 @@ It says which names exist and what the code's own comments say of them. It is **
 settings and says nothing of what a switch gains: for that read [findings.md](findings.md) first,
 and [how to measure frame rates](../../docs/measuring_fps.md) before trying one.
 
-706 names; 666 have a sentence of a comment below, the others no comment or only a bare list.
+707 names; 667 have a sentence of a comment below, the others no comment or only a bare list.
 
 - **Kind**: how the code reads it, where that can be told. "see the code" is a number, a path, a list or a
   switch read some other way; its default is not given here.
@@ -756,6 +756,7 @@ and [how to measure frame rates](../../docs/measuring_fps.md) before trying one.
 | `LEONIDA_SHADER_SWITCHES` | see the code |  |  |  | `leonida-shader/emit/mesh_counts.rs` +3 |  |
 | `LEONIDA_VTX` | see the code |  |  | yes | `leonida-shader/emit/lower.rs` | Without them a pixel program reads its barycentrics from a plain `LEONIDA_BARY` input and a vertex `k` of an element from a constant `LEONIDA_VTX` input ([`BARY_NAME`], [`VERTEX_NAME`]), which only an emulated mesh progr... |
 | `LEONIDA_WARP` | see the code |  |  |  | `leonida-shader/emit/diff_tests.rs` +1 | Set `LEONIDA_WARP=1` to draw on WARP. |
+| `LEONIDA_WAVE32_SHARED` | see the code |  |  |  | `leonida-shader/emit/lower.rs` +1 | polaris-port, a test (`LEONIDA_WAVE32_SHARED=1`; off by default): on a host of 64-lane waves only, a compute program lowered for console waves of 32 in groups of more than 32 threads is not refused ([`host_refuses_wave`]... |
 | `LEONIDA_WAVE_WHY` | see the code |  |  | yes | `leonida-shader/emit/lds_flags.rs` +2 | `LEONIDA_WAVE_WHY=1`: why a program keeps 64-lane waves (one line per reason) |
 | `LEONIDA_WAVE_WIDE_LAST` | see the code |  |  | yes | `leonida-shader/emit/mod.rs` | `LEONIDA_WAVE_WIDE_LAST=all` takes every group [`widen`] does, `0` none; `LEONIDA_WAVE_WIDE=0` turns the form off everywhere. |
 

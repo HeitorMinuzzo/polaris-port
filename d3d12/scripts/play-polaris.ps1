@@ -62,6 +62,9 @@
 #                 (a test: a hang that goes away came from the pixels they cover).
 # -LoopLimit N    LEONIDA_SHADER_LOOP_LIMIT=N: shader loops are left after N iterations (2^20 without it; a test: a hang
 #                 that goes away came from loops run to the limit). Every shader is translated again on the first start.
+# -Wave32Shared LEONIDA_WAVE32_SHARED=1: compute programs of several console waves of 32 run two to a host wave of 64
+#                 instead of being refused (a test: TAA2U's resolve is one, and without it the world was black under the
+#                 HUD; the picture may be wrong in places). Every shader is translated again on the first start.
 # -InPlace        LEONIDA_INPLACE=1: windows of title memory outside buffers are given to the card as the title's own memory
 #                 instead of copies in memory shared with the card (experimental: less RAM; their pages stay locked in it).
 # -TrimS N        LEONIDA_ALLOCATOR_TRIM_S=N: command allocators (and idle host lists) older than N seconds are taken anew
@@ -90,6 +93,7 @@ param(
     [switch]$NoEmuDraw,
     [switch]$MeshOnePixel,
     [int]$LoopLimit = 0,
+    [switch]$Wave32Shared,
     [switch]$InPlace,
     [int]$TrimS = 0,
     [int]$CardWindowsMB = 3072,
@@ -123,6 +127,7 @@ if ($NoEmuIndirect) { $weak.LEONIDA_MESH_EMU_INDIRECT = '0' }
 if ($NoEmuDraw) { $weak.LEONIDA_MESH_EMU_DRAW = '0' }
 if ($MeshOnePixel) { $weak.LEONIDA_MESH_TEST = 'scissor' }
 if ($LoopLimit -gt 0) { $weak.LEONIDA_SHADER_LOOP_LIMIT = "$LoopLimit" }
+if ($Wave32Shared) { $weak.LEONIDA_WAVE32_SHARED = '1' }
 if ($InPlace) { $weak.LEONIDA_INPLACE = '1' }
 if ($TrimS -gt 0) { $weak.LEONIDA_ALLOCATOR_TRIM_S = "$TrimS" }
 if ($CardWindowsMB -gt 0) { $weak.LEONIDA_CARD_WINDOWS_MB = "$CardWindowsMB" }

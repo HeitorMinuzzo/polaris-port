@@ -1781,7 +1781,31 @@ pub(super) fn host_min_wave() -> u32 {
 /// nothing beside them, so lane numbers, lane reads, ballots (their high 32 bits clear) and
 /// wave-wide operations are the console wave's as they are.
 pub(super) fn wave_declared(wave: u32, group: u32) -> bool {
-    !(wave == 32 && group <= 32 && host_min_wave() > 32)
+    !(wave == 32 && (group <= 32 || wave32_shared()) && host_min_wave() > 32)
+}
+
+/// polaris-port, a test (`LEONIDA_WAVE32_SHARED=1`; off by default): on a host of 64-lane
+/// waves only, a compute program lowered for console waves of 32 in groups of more than 32
+/// threads is not refused ([`host_refuses_wave`]) but run without `WaveSize`, two console
+/// waves to a host wave, its lane operations as they are lowered: they then reach across
+/// both console waves (a ballot, a wave sum, the first lane are the pair's), which is wrong
+/// wherever the program counts on its wave of 32. On an RX 580 (2026-12-03) the programs
+/// refused so are four: TAA2U's resolve, a light probe sort, the water's particles and a
+/// face's; without TAA2U's resolve the world was black under the HUD. The switch tells
+/// whether the picture comes back, wrong in places, before a lowering of their own.
+pub(crate) fn wave32_shared() -> bool {
+    #[cfg(test)]
+    if let Some(on) = TEST_WAVE32_SHARED.get() {
+        return on;
+    }
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("LEONIDA_WAVE32_SHARED").is_some_and(|v| v == "1"))
+}
+
+#[cfg(test)]
+thread_local! {
+    /// A test's choice for [`wave32_shared`], for its thread only.
+    pub(super) static TEST_WAVE32_SHARED: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
 }
 
 /// Whether the host refuses a compute program lowered for console waves of `wave` lanes in
@@ -1789,7 +1813,7 @@ pub(super) fn wave_declared(wave: u32, group: u32) -> bool {
 /// where they are 64 lanes only (a group of several console waves of 32 would share host
 /// waves, whose lane operations then cross from one console wave into the other).
 pub(super) fn host_refuses_wave(wave: u32, group: u32) -> bool {
-    wave == 64 && host_max_wave() == 32 || wave == 32 && host_min_wave() > 32 && group > 32
+    wave == 64 && host_max_wave() == 32 || wave == 32 && host_min_wave() > 32 && group > 32 && !wave32_shared()
 }
 
 thread_local! {
@@ -1938,7 +1962,7 @@ pub fn host_settings() -> [u32; 7] {
         host_rdna(),
         u32::from(host_inline_rt()),
         host_min_wave(),
-        u32::from(emulate_mesh()) | u32::from(!host_barycentrics()) << 1,
+        u32::from(emulate_mesh()) | u32::from(!host_barycentrics()) << 1 | u32::from(wave32_shared()) << 2,
     ]
 }
 

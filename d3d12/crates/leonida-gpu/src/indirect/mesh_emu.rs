@@ -16,11 +16,15 @@
 //!
 //! Each record charges the list's budget as the clamp's records do (`crate::indirect`'s
 //! `budget`, 2^27 a list): its groups times the threads and vertices a group costs. A record that
-//! does not fit runs empty. Without it a record the title did not fill (a few thousand groups of
-//! garbage, under the 65,535 that mark an unfilled slot) ran whole: on an RX 580 the GPU hung at
-//! the first world frame in four runs of four, and never with these executions switched off
-//! (`LEONIDA_MESH_EMU_INDIRECT=0`). The records asked for are noted in the budget buffer's words
-//! as the clamp's mesh records are (the log's "indirect mesh dispatches" line).
+//! does not fit runs empty, as a clamped one does. The records asked for are noted in the budget
+//! buffer's words as the clamp's mesh records are (the log's "indirect mesh dispatches" line).
+//!
+//! The converter begins with a wait for every earlier shader write, as a clamp pass does: the
+//! title's culling passes write the records right before. Without it the converter could read
+//! a record still being written. On an RX 580 the GPU hung at the first world frame in every run
+//! with these executions (device-removed data: in one of one record), and never with them
+//! switched off (`LEONIDA_MESH_EMU_INDIRECT=0`); the budget alone did not stop it, and whether
+//! this wait does is still to be seen in the game.
 
 use windows::Win32::Graphics::Direct3D12::*;
 

@@ -5471,6 +5471,11 @@ impl State {
         // records and count read through implicit promotion from the common state, as the clamp
         // reads them; the commands buffer lives as long as the host.
         unsafe {
+            // A wait for every earlier shader write first, as a clamp pass begins
+            // (`crate::indirect::full_wait`): the title's culling passes write these records (and
+            // what the mesh program reads by them) right before, and the converter read them
+            // while those passes still ran.
+            l.ResourceBarrier(&[crate::indirect::full_wait()]);
             l.SetComputeRootSignature(root);
             l.SetPipelineState(pso);
             l.SetComputeRoot32BitConstants(0, 8, constants.as_ptr().cast(), 0);

@@ -21,7 +21,8 @@ Opções extras vão depois do nome, por exemplo `Jogar.cmd -Log -ScratchFloor -
 | `Teste-Wave32.cmd` | Shaders de compute de várias ondas de 32 rodam juntos numa onda de 64 em vez de recusados (teste do mundo preto: o TAA é um deles; a imagem pode sair com defeitos). A primeira abertura retraduz todos os shaders |
 | `Teste-Medir.cmd` | O mesmo de `Teste-Wave32.cmd`, medindo para onde vai o tempo de cada quadro (`-Measure`): linhas do tempo de 3 quadros, o tempo da própria placa e um profiler das threads do Leonida. Fique no mundo até o tempo que a janela diz; os arquivos `measure-*` ficam na pasta dos logs. O fps dessa execução não vale como medida |
 | `Teste-MedirPlaca.cmd` | O mesmo de `Teste-Wave32.cmd`, cronometrando cada comando na placa (`-CardTiming`): o log diz em que a placa gasta o tempo. Bem mais lento, e usa mais memória |
-| `Teste-RaiosAB.cmd` | O mesmo de `Teste-Wave32.cmd`, tirando e devolvendo a cada 10 s os passes de "resolve" dos raios (`-AbRtResolve`): as linhas `A/B phase` do log dizem quanto eles custam na placa, na mesma cena. Blocos magenta na metade do tempo são esperados; é só um teste |
+| `Teste-RaiosAB.cmd` | O mesmo de `Teste-Wave32.cmd`, tirando e devolvendo a cada 10 s os passes de "resolve" dos raios (`-AbRtResolve`): as linhas `A/B phase` do log dizem quanto eles custam na placa, na mesma cena (RX 580: uns 5 ms por quadro). Blocos magenta na metade do tempo são esperados; é só um teste |
+| `Teste-SondasNuvensAB.cmd` | O mesmo, alternando a cada 10 s o preparo dos raios das sondas de tela (`39f0e9aeb156a61c`) e as nuvens e a neblina (grupo `fog`) (`-AbSkip`): as linhas `A/B phase` dizem quanto cada um custa e como a imagem fica sem eles. É só um teste |
 | `Teste-SemMesh.cmd` | Emulação de mesh desligada (teste de travamento; falta geometria) |
 | `pagefile-late.ps1` | Ativa um arquivo de paginação num segundo disco que o Windows não cria no boot (veja o começo do arquivo) |
 

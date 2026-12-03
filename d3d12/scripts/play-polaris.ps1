@@ -94,9 +94,12 @@
 # -AbRtResolve    what the ray-tracing resolve passes cost the card, in one run: every 10 s (LEONIDA_AB) the next phase
 #                 leaves out, or runs again, the 1,000 CS_RaytracingResolve and 34 traced-shadow programs of
 #                 rt_off_hashes.txt (LEONIDA_SKIP_TRY_A). They run by default (every ray a miss: left out, foliage in
-#                 shade and blinds showed magenta blocks); on an RTX they cost the card 23 to 40 ms a frame. The log's
-#                 "A/B phase" lines give each phase's frame and the card's busy time. A timing test: the picture is
-#                 wrong in the phases that leave them out.
+#                 shade and blinds showed magenta blocks). RX 580, standing at 5,000 draws (2026-12-03): the card busy
+#                 295.0 ms a frame without them against 300.4 with them, 6 phases each. Same as -AbSkip rt.
+# -AbSkip         the same for up to three sets at once, by comma, each its own switch (LEONIDA_SKIP_TRY_A, _B, _C: every
+#                 combination comes in turn, 10 s each): a group of scripts\skip, 'rt' (rt_off_hashes.txt) or one
+#                 16-digit shader hash. The log's "A/B phase" lines give each phase's frame and the card's busy time.
+#                 A timing test: the picture is wrong in the phases that leave something out.
 # All of it is a starting point, not a measurement on an RX 580: compare with the F3 panel.
 param(
     [string]$Skip = 'bvhskin,killfx',
@@ -122,6 +125,7 @@ param(
     [ValidateRange(30, 3600)][int]$MeasureAt = 330,
     [switch]$CardTiming,
     [switch]$AbRtResolve,
+    [string]$AbSkip,
     [ValidateRange(0, 16)][int]$MeshPasses = 1,
     [switch]$NoWaterLight,
     [switch]$StreamBound,
@@ -163,10 +167,26 @@ if ($CardTiming) {
     $weak.LEONIDA_D3D12_DRED = '1'
     $weak.LEONIDA_GPU_TIMING_KINDS = '60'
 }
-if ($AbRtResolve) {
-    $weak.LEONIDA_SKIP_TRY_A = (Get-Content (Join-Path $PSScriptRoot 'rt_off_hashes.txt') -Raw).Trim()
-    $weak.LEONIDA_AB = '10,LEONIDA_SKIP_TRY_A'
-    Write-Host '-AbRtResolve: the ray resolve passes go out and back every 10 s (magenta blocks in half of the phases are expected)'
+if ($AbRtResolve) { $AbSkip = 'rt' }
+if ($AbSkip) {
+    $sets = @($AbSkip -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+    if ($sets.Count -gt 3) { Write-Host '-AbSkip: three sets at most'; return }
+    $names = @()
+    for ($n = 0; $n -lt $sets.Count; $n++) {
+        $set = $sets[$n]
+        if ($set -match '^[0-9a-fA-F]{16}$') {
+            $hashes = $set
+        } else {
+            $file = if ($set -eq 'rt') { Join-Path $PSScriptRoot 'rt_off_hashes.txt' } else { Join-Path $PSScriptRoot "skip\$set.txt" }
+            if (-not (Test-Path $file)) { Write-Host "-AbSkip: no set '$set' (a group of scripts\skip\README.md, 'rt' or a hash)"; return }
+            $hashes = ((Get-Content $file) -replace '#.*$', '' -split '[,\s]+' | Where-Object { $_ }) -join ','
+        }
+        $name = 'LEONIDA_SKIP_TRY_' + [char](65 + $n)
+        $weak[$name] = $hashes
+        $names += $name
+    }
+    $weak.LEONIDA_AB = '10,' + ($names -join ',')
+    Write-Host "-AbSkip: $($sets -join ', ') go out and back in turns of 10 s ($($names -join ', ')); the picture is wrong while one is out"
 }
 if ($Measure) {
     $logs = Join-Path $env:LOCALAPPDATA 'Leonida\logs'

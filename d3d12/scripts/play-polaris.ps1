@@ -78,6 +78,19 @@
 # -IdleShed N    LEONIDA_IDLE_SHED (1 here, 0 turns it off): host lists that have run and wait in the pool take new
 #                 command allocators and let the old ones go. On the RX 580 each allocator that recorded holds 1 MB or
 #                 more of the shared half until it ends, and about 2,600 of them were alive.
+# -Measure        Where a frame's time goes (a diagnostics run: do not read its frame rate): LEONIDA_TIMELINE writes three
+#                 timelines of 3 frames at -MeasureAt, +60 and +120 seconds, LEONIDA_CARD_SPANS=1 logs the card's own
+#                 time on our submissions, and LEONIDA_PROFILE samples the runtime's threads (never the title's:
+#                 findings.md) every 10 ms from +150 to +270 s. The files go to the log folder as measure-<time>*.
+# -MeasureAt S    Seconds after the start of the first timeline (330 here): the world should be on screen by then.
+# -MeshPasses N   LEONIDA_MESH_EMU_PASSES=N (1 here, 0 leaves the runtime's 4; 1 to 16): passes of an indirect execution of an emulated mesh
+#                 pipeline. Each pass costs two binds and two waits on the card even when empty, and a timing run on
+#                 the RX 580 had those executions at 210-300 ms of a 330-440 ms frame for 5,000-12,000 groups in all
+#                 (the largest record 174 groups): one pass holds that, and took the frame from about 400 to 230 ms
+#                 (median, standing; 2026-12-03). Groups past what the passes hold are cut.
+# -CardTiming     LEONIDA_GPU_TIMING=1 with LEONIDA_D3D12_DRED=1 (docs/measuring_fps.md: the launcher's DRED is not
+#                 enough): every command between two GPU timestamps, and the log lists the card's time by command and
+#                 the heaviest kinds. Each list is then submitted on its own: much slower, and DRED takes more memory.
 # All of it is a starting point, not a measurement on an RX 580: compare with the F3 panel.
 param(
     [string]$Skip = 'bvhskin,killfx',
@@ -99,6 +112,10 @@ param(
     [int]$CardWindowsMB = 3072,
     [int]$ReserveCard = 1,
     [int]$IdleShed = 1,
+    [switch]$Measure,
+    [ValidateRange(30, 3600)][int]$MeasureAt = 330,
+    [switch]$CardTiming,
+    [ValidateRange(0, 16)][int]$MeshPasses = 1,
     [switch]$NoWaterLight,
     [switch]$StreamBound,
     [ValidateSet('1080', '720', '540', '480')][string]$Lowest = '540',
@@ -133,6 +150,22 @@ if ($TrimS -gt 0) { $weak.LEONIDA_ALLOCATOR_TRIM_S = "$TrimS" }
 if ($CardWindowsMB -gt 0) { $weak.LEONIDA_CARD_WINDOWS_MB = "$CardWindowsMB" }
 if ($ReserveCard -gt 0) { $weak.LEONIDA_CARD_RESERVE_BUDGETS = '1' }
 if ($IdleShed -gt 0) { $weak.LEONIDA_IDLE_SHED = '1' }
+if ($MeshPasses -gt 0) { $weak.LEONIDA_MESH_EMU_PASSES = "$MeshPasses" }
+if ($CardTiming) {
+    $weak.LEONIDA_GPU_TIMING = '1'
+    $weak.LEONIDA_D3D12_DRED = '1'
+    $weak.LEONIDA_GPU_TIMING_KINDS = '60'
+}
+if ($Measure) {
+    $logs = Join-Path $env:LOCALAPPDATA 'Leonida\logs'
+    New-Item -ItemType Directory -Force $logs | Out-Null
+    $out = Join-Path $logs ('measure-' + (Get-Date -Format 'MMdd-HHmmss'))
+    $weak.LEONIDA_TIMELINE = "$MeasureAt+$($MeasureAt + 60)+$($MeasureAt + 120),3,$out-timeline.json"
+    $weak.LEONIDA_CARD_SPANS = '1'
+    $weak.LEONIDA_PROFILE = "$($MeasureAt + 150),$($MeasureAt + 270),10,$out-profile.txt"
+    $weak.LEONIDA_PROFILE_ONLY = 'leonida-submit,leonida-list,leonida-heap-sync,leonida-relay,leonida-land,leonida-records'
+    Write-Host "-Measure: stay in the world until $([math]::Ceiling(($MeasureAt + 290) / 60)) minutes after the start; files: $out-*"
+}
 if ($Skip -eq 'balanced') { $Skip = 'bvhskin,killfx,fog,fogvol,cloudbake,farshadow,bloodcut,blooddecal,ptfxhit' }
 if ($Skip -and $Skip -ne 'none') {
     $files = foreach ($group in $Skip -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ }) {

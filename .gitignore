@@ -47,3 +47,6 @@ __pycache__/
 # Predictor profiles are fitted from the user's own texture pools.
 *.bcph
 *.bcph.stamp
+
+# polaris-port: the local path of the game for d3d12/scripts/rx580 (personal, never committed)
+d3d12/scripts/rx580/game-path.txt

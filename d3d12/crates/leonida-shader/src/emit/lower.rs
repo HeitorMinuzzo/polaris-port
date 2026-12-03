@@ -1938,9 +1938,46 @@ pub fn host_settings() -> [u32; 7] {
         host_rdna(),
         u32::from(host_inline_rt()),
         host_min_wave(),
-        u32::from(emulate_mesh()),
+        u32::from(emulate_mesh()) | u32::from(!host_barycentrics()) << 1,
     ]
 }
+
+static HOST_BARYCENTRICS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// polaris-port: tells the translator whether the host has `SV_Barycentrics` and
+/// `GetAttributeAtVertex` (D3D12 `BarycentricsSupported`; AMD Polaris has neither). Without
+/// them a pixel program reads its barycentrics from a plain `LEONIDA_BARY` input and a vertex
+/// `k` of an element from a constant `LEONIDA_VTX` input ([`BARY_NAME`], [`VERTEX_NAME`]),
+/// which only an emulated mesh program's vertex shader made for that pixel program writes
+/// ([`super::mesh_emu_vs_for`]).
+pub fn set_host_barycentrics(on: bool) {
+    HOST_BARYCENTRICS.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// See [`set_host_barycentrics`].
+pub(crate) fn host_barycentrics() -> bool {
+    #[cfg(test)]
+    if let Some(on) = TEST_BARYCENTRICS.get() {
+        return on;
+    }
+    HOST_BARYCENTRICS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+#[cfg(test)]
+thread_local! {
+    /// A test's choice for [`host_barycentrics`], for its thread only.
+    pub(super) static TEST_BARYCENTRICS: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+}
+
+/// polaris-port: the input a pixel program reads its barycentrics of one interpolation mode
+/// from on a host without them (semantic index 0 or 1, columns x, y, z: the weights of
+/// vertices 0, 1 and 2).
+pub(crate) const BARY_NAME: &str = "LEONIDA_BARY";
+/// polaris-port: the constant input a pixel program reads vertex `k` (1 or 2) of the element at
+/// its row `r` and column `c` from on a host without barycentrics: semantic index
+/// `2 (4 r + c) + k - 1`, as many columns as the element, wherever there is room. (Vertex 0, the
+/// provoking one, is the element itself, declared constant.)
+pub(crate) const VERTEX_NAME: &str = "LEONIDA_VTX";
 
 static EMULATE_MESH: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
@@ -1989,7 +2026,127 @@ struct MeshEmu {
     in_bounds: V,
 }
 
-/// polaris-port: the vertex shader that draws an emulated mesh program's output ([`MeshEmu`]):
+/// polaris-port: an emulated mesh program's place in the output buffer and its outputs, kept
+/// with it ([`super::MeshEmulation::layout`]) so that a vertex shader for one pixel program can
+/// be made later ([`mesh_emu_vs_for`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct EmuLayout {
+    max_vertices: u32,
+    max_primitives: u32,
+    vertex_dwords: u32,
+    prim_dwords: u32,
+    verts_at: u32,
+    prims_at: u32,
+    group_bytes: u32,
+    /// The mesh program's vertex outputs, then its per-primitive ones (`true`).
+    elements: Vec<(bool, SigElement)>,
+}
+
+impl EmuLayout {
+    fn new(emu: &MeshEmu, outputs: Vec<SigElement>, prims: Vec<SigElement>) -> Self {
+        let elements = outputs
+            .into_iter()
+            .map(|e| (false, e))
+            .chain(prims.into_iter().map(|e| (true, e)))
+            .filter(|(_, e)| e.row.is_some())
+            .collect();
+        Self {
+            max_vertices: emu.max_vertices,
+            max_primitives: emu.max_primitives,
+            vertex_dwords: emu.vertex_dwords,
+            prim_dwords: emu.prim_dwords,
+            verts_at: emu.verts_at,
+            prims_at: emu.prims_at,
+            group_bytes: emu.group_bytes,
+            elements,
+        }
+    }
+
+    fn to_bytes(&self) -> Vec<u8> {
+        let mut out = Vec::new();
+        for w in [
+            self.max_vertices,
+            self.max_primitives,
+            self.vertex_dwords,
+            self.prim_dwords,
+            self.verts_at,
+            self.prims_at,
+            self.group_bytes,
+            self.elements.len() as u32,
+        ] {
+            out.extend(w.to_le_bytes());
+        }
+        for (prim, e) in &self.elements {
+            out.extend((e.name.len() as u32).to_le_bytes());
+            out.extend(e.name.as_bytes());
+            out.extend(e.index.to_le_bytes());
+            out.extend(e.row.unwrap_or(u32::MAX).to_le_bytes());
+            out.extend([u8::from(*prim), e.kind, e.comp, e.interp, e.col, e.cols]);
+        }
+        out
+    }
+
+    fn from_bytes(mut b: &[u8]) -> Option<Self> {
+        fn take<'a>(b: &mut &'a [u8], n: usize) -> Option<&'a [u8]> {
+            let (head, rest) = b.split_at_checked(n)?;
+            *b = rest;
+            Some(head)
+        }
+        fn word(b: &mut &[u8]) -> Option<u32> {
+            Some(u32::from_le_bytes(take(b, 4)?.try_into().ok()?))
+        }
+        let mut words = [0u32; 8];
+        for w in &mut words {
+            *w = word(&mut b)?;
+        }
+        let mut elements = Vec::new();
+        for _ in 0..words[7] {
+            let len = word(&mut b)? as usize;
+            let name = String::from_utf8(take(&mut b, len)?.to_vec()).ok()?;
+            let index = word(&mut b)?;
+            let row = word(&mut b)?;
+            let f = take(&mut b, 6)?;
+            elements.push((
+                f[0] != 0,
+                SigElement {
+                    name,
+                    index,
+                    kind: f[1],
+                    comp: f[2],
+                    interp: f[3],
+                    row: (row != u32::MAX).then_some(row),
+                    col: f[4],
+                    cols: f[5],
+                    usage: 0,
+                    half: false,
+                },
+            ));
+        }
+        b.is_empty().then_some(Self {
+            max_vertices: words[0],
+            max_primitives: words[1],
+            vertex_dwords: words[2],
+            prim_dwords: words[3],
+            verts_at: words[4],
+            prims_at: words[5],
+            group_bytes: words[6],
+            elements,
+        })
+    }
+}
+
+/// polaris-port: where an emulated mesh program's vertex shader takes an output from: the
+/// buffer's row and first column of this vertex, of the primitive, or of the primitive's vertex
+/// `k` (0 the provoking one), or the corner's barycentric weights (one-hot).
+#[derive(Debug, Clone, Copy)]
+enum EmuSource {
+    Vertex(u32, u8),
+    Primitive(u32, u8),
+    Corner(u8, u32, u8),
+    Weights,
+}
+
+/// polaris-port: the vertex shader that draws an emulated mesh program's output ([`EmuLayout`]):
 /// instance n is group slot n plus the first slot (`b0` in [`super::MESH_EMU_SPACE`]), vertex v
 /// corner v % 3 of its primitive v / 3, read from the buffer at `t0` there. It writes the mesh
 /// program's own outputs, so the title's pixel shader, which links by semantic, stays as it is;
@@ -1997,6 +2154,107 @@ struct MeshEmu {
 /// or one of a slot past the buffer, gets a position of NaN, which the host discards. After
 /// Simo (@Nharzallah)'s `build_passthrough_vs` (bymsec/victory-rx580, GPL-3.0-or-later).
 fn mesh_emu_vs(emu: &MeshEmu, outputs: Vec<SigElement>, prims: Vec<SigElement>) -> super::MeshEmulation {
+    let layout = EmuLayout::new(emu, outputs, prims);
+    let rows = layout
+        .elements
+        .iter()
+        .filter(|(prim, _)| !prim)
+        .filter_map(|(_, e)| e.row)
+        .map(|r| r + 1)
+        .max()
+        .unwrap_or(0);
+    let mut plan: Vec<(bool, SigElement, EmuSource)> = layout
+        .elements
+        .iter()
+        .map(|(prim, e)| {
+            let row = e.row.expect("kept");
+            let mut out = e.clone();
+            let source = if *prim {
+                out.row = Some(rows + row);
+                out.interp = 1;
+                EmuSource::Primitive(row, e.col)
+            } else {
+                EmuSource::Vertex(row, e.col)
+            };
+            (*prim, out, source)
+        })
+        .collect();
+    plan.sort_by_key(|(prim, e, _)| (*prim, e.row, e.col));
+    super::MeshEmulation {
+        vs: emu_vs(&layout, plan.into_iter().map(|(_, e, s)| (e, s)).collect()),
+        max_primitives: layout.max_primitives,
+        group_bytes: layout.group_bytes,
+        layout: layout.to_bytes(),
+    }
+}
+
+/// polaris-port: an emulated mesh program's vertex shader made for the pixel program `ps` (its
+/// translated DXIL), which writes the pixel program's inputs at its own rows: those the mesh
+/// program outputs (matched by semantic), and on a host without barycentrics the
+/// [`BARY_NAME`] and [`VERTEX_NAME`] inputs ([`set_host_barycentrics`]). `layout` is
+/// [`super::MeshEmulation::layout`]. `None` if the pixel program reads anything else.
+pub fn mesh_emu_vs_for(layout: &[u8], ps: &[u8]) -> Option<Vec<u8>> {
+    let layout = EmuLayout::from_bytes(layout)?;
+    let c = crate::dxbc::Container::parse(ps).ok()?;
+    let inputs = super::signature(c.part(crate::dxbc::FourCC::ISG1)?.data).ok()?;
+    let ours = |e: &SigElement| e.kind == 0 && (e.name == BARY_NAME || e.name == VERTEX_NAME);
+    let mesh = |pick: &dyn Fn(&SigElement) -> bool| layout.elements.iter().find(|(_, e)| pick(e));
+    let mut plan = Vec::new();
+    for e in &inputs {
+        let Some(row) = e.row else { continue };
+        let mut out = e.clone();
+        out.interp = 0;
+        let source = match e.kind {
+            0 if e.name == BARY_NAME => EmuSource::Weights,
+            0 if e.name == VERTEX_NAME => {
+                // The pixel program's own element at the row and column the index names, as
+                // the mesh program outputs it.
+                let (place, k) = (e.index / 2, (e.index % 2 + 1) as u8);
+                let own = inputs.iter().find(|i| i.row == Some(place / 4) && u32::from(i.col) == place % 4 && !ours(i))?;
+                let (prim, m) = mesh(&|m| m.kind == own.kind && m.index == own.index && m.name == own.name)?;
+                if *prim {
+                    return None;
+                }
+                out.interp = 1;
+                EmuSource::Corner(k, m.row?, own.col)
+            }
+            // What the rasterizer makes, not the vertex shader.
+            10 | 12 | 13 | 14 | 15 | 28 | 29 => continue,
+            kind => {
+                let (prim, m) = mesh(&|m| m.kind == kind && m.index == e.index && (kind != 0 || m.name == e.name))?;
+                if *prim {
+                    out.interp = 1;
+                    EmuSource::Primitive(m.row?, e.col)
+                } else {
+                    EmuSource::Vertex(m.row?, e.col)
+                }
+            }
+        };
+        out.row = Some(row);
+        plan.push((out, source));
+    }
+    if !plan.iter().any(|(e, _)| e.kind == 3) {
+        let (_, m) = mesh(&|m| m.kind == 3)?;
+        let mut out = m.clone();
+        out.row = Some(plan.iter().filter_map(|(e, _)| e.row).map(|r| r + 1).max().unwrap_or(0));
+        plan.push((out, EmuSource::Vertex(m.row?, m.col)));
+    }
+    Some(emu_vs(&layout, plan))
+}
+
+/// polaris-port: whether the pixel program `ps` (translated DXIL) reads inputs that only a vertex
+/// shader made for it writes ([`BARY_NAME`], [`VERTEX_NAME`]): an emulated mesh program then
+/// draws with [`mesh_emu_vs_for`].
+pub fn needs_own_mesh_vs(ps: &[u8]) -> bool {
+    let Ok(c) = crate::dxbc::Container::parse(ps) else { return false };
+    let Some(part) = c.part(crate::dxbc::FourCC::ISG1) else { return false };
+    super::signature(part.data)
+        .is_ok_and(|inputs| inputs.iter().any(|e| e.kind == 0 && (e.name == BARY_NAME || e.name == VERTEX_NAME)))
+}
+
+/// The vertex shader of [`mesh_emu_vs`] and [`mesh_emu_vs_for`]: output n is the nth element of
+/// `plan`, taken from its source column for column.
+fn emu_vs(emu: &EmuLayout, plan: Vec<(SigElement, EmuSource)>) -> Vec<u8> {
     let mut s = Shader::new(false);
     let system = |name: &str, kind: u8, row: u32| SigElement {
         name: name.into(),
@@ -2011,25 +2269,10 @@ fn mesh_emu_vs(emu: &MeshEmu, outputs: Vec<SigElement>, prims: Vec<SigElement>) 
         half: false,
     };
     s.inputs = vec![system("SV_VertexID", 1, 0), system("SV_InstanceID", 2, 1)];
-    let rows = outputs.iter().filter_map(|e| e.row).map(|r| r + 1).max().unwrap_or(0);
-    // (output id, the element's row and column in the buffer, columns, kind, component type,
-    // per primitive)
     let mut reads = Vec::new();
-    let mut sorted: Vec<(bool, SigElement)> = outputs
-        .into_iter()
-        .map(|e| (false, e))
-        .chain(prims.into_iter().map(|e| (true, e)))
-        .filter(|(_, e)| e.row.is_some())
-        .collect();
-    sorted.sort_by_key(|(prim, e)| (*prim, e.row, e.col));
-    for (prim, mut el) in sorted {
-        let row = el.row.expect("kept");
-        reads.push((s.outputs.len(), row, el.col, el.cols, el.kind, el.comp, prim));
+    for (mut el, source) in plan {
+        reads.push((s.outputs.len(), el.cols, el.kind, el.comp, source));
         el.usage = (1 << el.cols) - 1;
-        if prim {
-            el.row = Some(rows + row);
-            el.interp = 1;
-        }
         s.outputs.push(el);
     }
     let (cb, srv) = (s.mesh_emu_handle(0), s.mesh_emu_handle(2));
@@ -2064,14 +2307,16 @@ fn mesh_emu_vs(emu: &MeshEmu, outputs: Vec<SigElement>, prims: Vec<SigElement>) 
     let outside = s.m.bin(b, Bin::Xor, inside, t);
     let culled = s.m.bin(b, Bin::Or, culled, outside);
     let k10 = s.m.i32(10);
-    let shift = s.m.bin(b, Bin::Mul, corner, k10);
-    let index = s.m.bin(b, Bin::LShr, packed, shift);
-    let nine = s.m.i32(0x1FF);
-    let index = s.m.bin(b, Bin::And, index, nine);
-    // (the compute form culls a primitive with a corner past its vertices; held inside anyway)
-    let last = s.m.i32(emu.max_vertices.saturating_sub(1));
-    let over = s.m.cmp(b, pred::IUGT, index, last);
-    let index = s.m.select(b, over, last, index);
+    let (nine, last) = (s.m.i32(0x1FF), s.m.i32(emu.max_vertices.saturating_sub(1)));
+    // The vertex at a corner of the primitive (the compute form culls a primitive with a corner
+    // past its vertices; held inside anyway).
+    let index_of = |s: &mut Shader, corner: V| {
+        let shift = s.m.bin(b, Bin::Mul, corner, k10);
+        let index = s.m.bin(b, Bin::LShr, packed, shift);
+        let index = s.m.bin(b, Bin::And, index, nine);
+        let over = s.m.cmp(b, pred::IUGT, index, last);
+        s.m.select(b, over, last, index)
+    };
     let element = |s: &mut Shader, region: u32, dwords: u32, n: V| {
         let size = s.m.i32(dwords * 4);
         let off = s.m.bin(b, Bin::Mul, n, size);
@@ -2079,15 +2324,40 @@ fn mesh_emu_vs(emu: &MeshEmu, outputs: Vec<SigElement>, prims: Vec<SigElement>) 
         let off = s.m.bin(b, Bin::Add, off, region);
         s.m.bin(b, Bin::Add, base, off)
     };
+    let index = index_of(&mut s, corner);
     let vertex_at = element(&mut s, emu.verts_at, emu.vertex_dwords, index);
     let prim_at = element(&mut s, emu.prims_at, emu.prim_dwords, prim);
+    let mut corners: [Option<V>; 3] = [None; 3];
     let nan = s.m.i32(0x7FC0_0000);
-    for (id, row, col, cols, kind, comp, primitive) in reads {
-        let from = if primitive { prim_at } else { vertex_at };
+    let (f1, f0) = (s.m.f32(1f32.to_bits()), s.m.f32(0));
+    for (id, cols, kind, comp, source) in reads {
         for c in 0..cols {
-            let byte = s.m.i32((row * 4 + u32::from(col + c)) * 4);
-            let at = s.m.bin(b, Bin::Add, from, byte);
-            let f = load(&mut s, at);
+            let f = match source {
+                EmuSource::Weights => {
+                    let k = s.m.i32(u32::from(c));
+                    let mine = s.m.cmp(b, pred::EQ, corner, k);
+                    s.m.select(b, mine, f1, f0)
+                }
+                EmuSource::Vertex(row, col) | EmuSource::Primitive(row, col) | EmuSource::Corner(_, row, col) => {
+                    let from = match source {
+                        EmuSource::Primitive(..) => prim_at,
+                        EmuSource::Corner(k, ..) => match corners[usize::from(k)] {
+                            Some(at) => at,
+                            None => {
+                                let kv = s.m.i32(u32::from(k));
+                                let index = index_of(&mut s, kv);
+                                let at = element(&mut s, emu.verts_at, emu.vertex_dwords, index);
+                                corners[usize::from(k)] = Some(at);
+                                at
+                            }
+                        },
+                        _ => vertex_at,
+                    };
+                    let byte = s.m.i32((row * 4 + u32::from(col + c)) * 4);
+                    let at = s.m.bin(b, Bin::Add, from, byte);
+                    load(&mut s, at)
+                }
+            };
             let (suffix, value) = if kind == 3 {
                 // SV_Position
                 let bits = s.m.cast(b, Cast::Bitcast, f, s.t.i32);
@@ -2103,11 +2373,7 @@ fn mesh_emu_vs(emu: &MeshEmu, outputs: Vec<SigElement>, prims: Vec<SigElement>) 
         }
     }
     s.m.terminate(b, Term::Ret);
-    super::MeshEmulation {
-        vs: s.finish(),
-        max_primitives: emu.max_primitives,
-        group_bytes: emu.group_bytes,
-    }
+    s.finish()
 }
 
 static HOST_INLINE_RT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -4763,6 +5029,9 @@ impl<'a> Lower<'a> {
         if index > 1 {
             return Val::Missing("pull-model barycentrics");
         }
+        if !host_barycentrics() {
+            return self.plain_barycentric(mode, index);
+        }
         // One element per interpolation mode (the console's own, if its
         // signature declares one): DXIL allows two.
         let bary = |e: &SigElement| e.kind == 28;
@@ -4803,6 +5072,57 @@ impl<'a> Lower<'a> {
         e.interp = mode;
         self.s.flags |= flags::BARYCENTRICS;
         self.load_any_input(id, index + 1)
+    }
+
+    /// polaris-port: where an input of a host without barycentrics ([`BARY_NAME`],
+    /// [`VERTEX_NAME`]) of `cols` columns and interpolation `interp` goes: the first room from
+    /// the last row down, past every other input's rows, beside such inputs of the same
+    /// interpolation (a row holds one) where there are columns left.
+    fn plain_place(&self, cols: u8, interp: u8) -> Option<(u32, u8)> {
+        let ours = |e: &SigElement| e.kind == 0 && (e.name == BARY_NAME || e.name == VERTEX_NAME);
+        let floor = self.s.inputs.iter().filter(|e| !ours(e)).filter_map(|e| e.row.map(|r| r + 1)).max().unwrap_or(0);
+        (floor..32).rev().find_map(|row| {
+            let here: Vec<&SigElement> = self.s.inputs.iter().filter(|e| e.row == Some(row)).collect();
+            if here.iter().any(|e| e.interp != interp) {
+                return None;
+            }
+            let taken = here.iter().fold(0u8, |m, e| m | ((1u8 << e.cols) - 1) << e.col);
+            (0..=4 - cols).find(|&c| taken & (((1u8 << cols) - 1) << c) == 0).map(|c| (row, c))
+        })
+    }
+
+    /// polaris-port: the input element named `name` with semantic index `index` (made with
+    /// `cols` columns, component type `comp` and interpolation `interp` if there is none yet),
+    /// for a host without barycentrics.
+    fn plain_input(&mut self, name: &str, index: u32, (cols, comp, interp): (u8, u8, u8)) -> Result<usize, Why> {
+        if let Some(id) = self.s.inputs.iter().position(|e| e.kind == 0 && e.name == name && e.index == index) {
+            return Ok(id);
+        }
+        let (row, col) = self.plain_place(cols, interp).ok_or("no input row left for a host without barycentrics")?;
+        self.s.inputs.push(SigElement { name: name.into(), index, kind: 0, comp, interp, row: Some(row), col, cols, usage: 0, half: false });
+        Ok(self.s.inputs.len() - 1)
+    }
+
+    /// [`Self::barycentric`] on a host without barycentrics: channel `index + 1` of
+    /// [`BARY_NAME`] with the interpolation `mode` (semantic index 0 for the first mode the
+    /// program reads, 1 for a second).
+    fn plain_barycentric(&mut self, mode: u8, index: u8) -> Val {
+        let bary: Vec<(u32, u8)> = self
+            .s
+            .inputs
+            .iter()
+            .filter(|e| e.kind == 0 && e.name == BARY_NAME)
+            .map(|e| (e.index, e.interp))
+            .collect();
+        let semantic = match bary.iter().find(|(_, m)| *m == mode) {
+            Some(&(i, _)) => i,
+            None if bary.len() < 2 => bary.len() as u32,
+            None => return Val::Missing("barycentrics of a third interpolation mode"),
+        };
+        match self.plain_input(BARY_NAME, semantic, (3, 9, mode)) {
+            Ok(id) => self.load_any_input(id, index + 1),
+            Err(w) => Val::Missing(w),
+        }
     }
 
     fn i32_of(&mut self, v: Value) -> Result<V, Why> {
@@ -13844,12 +14164,12 @@ impl<'a> Lower<'a> {
                 _ => Err("an input"),
             };
         };
-        let v0 = self.vertex_input(id, col, 0);
+        let v0 = self.vertex_input(id, col, 0)?;
         let c = self.cur;
         let mut acc = p0.then_some(v0);
         for (k, w) in [(1, i), (2, j)] {
             let Some(w) = w else { continue };
-            let vk = self.vertex_input(id, col, k);
+            let vk = self.vertex_input(id, col, k)?;
             let d = self.s.m.bin(c, Bin::Sub, vk, v0);
             acc = Some(match acc {
                 Some(a) => self.fmad(w, d, a),
@@ -13862,7 +14182,10 @@ impl<'a> Lower<'a> {
 
     /// Vertex `k` (0 the provoking vertex, as `barycentric` orders them)
     /// of a constant input element's channel, as a float.
-    fn vertex_input(&mut self, id: usize, col: u8, k: u8) -> V {
+    fn vertex_input(&mut self, id: usize, col: u8, k: u8) -> Result<V, Why> {
+        if !host_barycentrics() {
+            return self.plain_vertex_input(id, col, k);
+        }
         let e = &mut self.s.inputs[id];
         e.usage |= 1 << col;
         let int = e.comp != 9;
@@ -13887,11 +14210,28 @@ impl<'a> Lower<'a> {
             137,
             &args,
         );
-        if int {
+        Ok(if int {
             self.s.m.cast(entry, Cast::Bitcast, v, self.s.t.f32)
         } else {
             v
-        }
+        })
+    }
+
+    /// [`Self::vertex_input`] on a host without barycentrics: vertex 0 (the provoking one) is
+    /// the constant element itself, vertices 1 and 2 the [`VERTEX_NAME`] inputs beside it.
+    fn plain_vertex_input(&mut self, id: usize, col: u8, k: u8) -> Result<V, Why> {
+        let e = &self.s.inputs[id];
+        let (row, at, cols, comp) = (e.row.ok_or("a vertex of an input without a row")?, e.col, e.cols, e.comp);
+        let id = match k {
+            0 => id,
+            1 | 2 => self.plain_input(VERTEX_NAME, 2 * (4 * row + u32::from(at)) + u32::from(k) - 1, (cols, comp, 1))?,
+            _ => return Err("a vertex past the third"),
+        };
+        let v = match self.load_any_input(id, col) {
+            Val::I32(x) => x,
+            _ => return Err("an input"),
+        };
+        Ok(self.as_float(v))
     }
 
     /// `x` (an f16 in the low bits) as the low half of VGPR `reg`: 16-bit

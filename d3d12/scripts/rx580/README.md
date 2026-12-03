@@ -13,6 +13,7 @@ Opções extras vão depois do nome, por exemplo `Jogar.cmd -Log -ScratchFloor -
 | `Diagnostico.cmd` | Com log e breadcrumbs do DRED (`-Dred light`): diz em que lista e comando a GPU parou |
 | `Diagnostico-Completo.cmd` | DRED completo (`-Dred full`): mais lento e usa muita RAM, mas nomeia o comando exato |
 | `Teste-SemIndireto.cmd` | Emulação de mesh ligada, sem as execuções indiretas dela (teste de travamento) |
+| `Teste-SemDesenhoEmulado.cmd` | Emulação de mesh calcula, mas não desenha (se travar mesmo assim, o problema é do cálculo) |
 | `Teste-SemMesh.cmd` | Emulação de mesh desligada (teste de travamento; falta geometria) |
 | `pagefile-late.ps1` | Ativa um arquivo de paginação num segundo disco que o Windows não cria no boot (veja o começo do arquivo) |
 

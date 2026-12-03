@@ -5558,7 +5558,11 @@ impl State {
             l.SetGraphicsRootShaderResourceView(emu.vs_srv, *gpu);
             l.IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY(4));
         }
-        draw(l);
+        if emulated_draw_on() {
+            draw(l);
+        } else {
+            once!("emulated mesh draws left out, their compute forms run (LEONIDA_MESH_EMU_DRAW=0)");
+        }
         // SAFETY: as above.
         unsafe { l.ResourceBarrier(&[crate::host::transition(buffer, READ, UAV)]) };
         self.mesh_scissor(list, false, mode);
@@ -7179,9 +7183,15 @@ impl State {
     }
 }
 
-/// polaris-port: the groups the output buffer of emulated mesh programs holds of `emu`'s (at
-/// most 65,535: a dispatch's), and its GPU address. `None` (said once) if there is no buffer or
-/// not one group fits.
+/// polaris-port: whether an emulated mesh pass draws what its compute form wrote
+/// (`LEONIDA_MESH_EMU_DRAW=0`: the compute form runs, the draw is left out). For one run that
+/// tells whether a GPU hang in such a pass is the compute side's or the draw's (its vertex and
+/// pixel shaders).
+fn emulated_draw_on() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("LEONIDA_MESH_EMU_DRAW").is_none_or(|v| v != "0"))
+}
+
 /// polaris-port: `LEONIDA_MESH_EMU_INDIRECT=0`: indirect mesh executions of an emulated pipeline
 /// are dropped (its direct dispatches still drawn), to tell whether a GPU hang comes from them.
 fn emulated_indirect_on() -> bool {
@@ -7189,6 +7199,9 @@ fn emulated_indirect_on() -> bool {
     *ON.get_or_init(|| std::env::var_os("LEONIDA_MESH_EMU_INDIRECT").is_none_or(|v| v != "0"))
 }
 
+/// polaris-port: the groups the output buffer of emulated mesh programs holds of `emu`'s (at
+/// most 65,535: a dispatch's), and its GPU address. `None` (said once) if there is no buffer or
+/// not one group fits.
 fn emulated_buffer(emu: &crate::pipeline::host::Emulated) -> Option<(u32, u64)> {
     let (_, gpu, size) = crate::host::host()?.mesh_emu_buffer()?;
     let capacity = u32::try_from(size / u64::from(emu.group_bytes.max(1))).unwrap_or(u32::MAX).min(65_535);

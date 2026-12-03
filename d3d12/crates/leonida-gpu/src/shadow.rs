@@ -1001,8 +1001,8 @@ impl Drop for Plain {
 /// card later windows stay where they are (`LEONIDA_CARD_RESERVE_BUDGETS=1`,
 /// [`reserve_card_budgets`]: the texture queue keeps this number's room and
 /// windows go up to 97 hundredths). The CPU's side stays in the PC's
-/// memory, so the memory shared with the card does not shrink by this
-/// alone; what moves is what shaders read.
+/// memory, plain memory when submissions send their own bytes
+/// ([`plain_windows`]), so the half of it shared with the card shrinks too.
 fn window_card_most() -> u64 {
     static MOST: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
     *MOST.get_or_init(|| {

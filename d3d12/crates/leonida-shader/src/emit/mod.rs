@@ -622,12 +622,22 @@ pub struct FormsFor {
     /// alone: the programs that use group-shared memory past the size their header gives
     /// (`leonida-gpu`'s `shader_cache`, `LEONIDA_LDS_BOUNDS_EXEMPT`: the face programs).
     pub lds_unbounded: bool,
+    /// polaris-port: its console waves of 32 kept to their halves of a 64-lane host wave, as with
+    /// `LEONIDA_WAVE32_PAIRS=1` for this program alone (`leonida-gpu`'s `shader_cache`,
+    /// `LEONIDA_WAVE32_PAIRS_FOR`).
+    pub wave32_pairs: bool,
 }
 
 thread_local! {
     /// See [`with_forms_for`].
     static FORMS_FOR: std::cell::Cell<FormsFor> =
-        const { std::cell::Cell::new(FormsFor { paired_first: false, wide: false, lds_unbounded: false }) };
+        const { std::cell::Cell::new(FormsFor { paired_first: false, wide: false, lds_unbounded: false, wave32_pairs: false }) };
+}
+
+/// Whether the program being translated on this thread was named for
+/// [`FormsFor::wave32_pairs`].
+pub(super) fn named_wave32_pairs() -> bool {
+    FORMS_FOR.get().wave32_pairs
 }
 
 /// Whether the program being translated on this thread takes its LDS accesses as in bounds

@@ -191,13 +191,17 @@ fn parse_names(value: Option<&str>) -> (Vec<String>, Vec<String>) {
 ///
 /// (`VICTORY_WAVE_WIDE_FOR`, `VICTORY_WAVE_PAIRED_FOR`) There the lists are part of every program's key.
 ///
+/// polaris-port: `LEONIDA_WAVE32_PAIRS_FOR=<hash>,<hash>`: these programs' console waves of 32 kept to their
+/// halves of a 64-lane host wave (`FormsFor::wave32_pairs`), the others as the switches say (with
+/// `LEONIDA_WAVE32_SHARED=1`: one program at a time against the shared form).
+///
 /// And `LEONIDA_LDS_BOUNDS_EXEMPT=<hash>,<hash>`: the programs whose LDS accesses are taken as in
 /// bounds (`FormsFor::lds_unbounded`); unset, the face programs ([`FACE_PROGRAMS`]); `0` or
 /// empty, none.
 fn forms_for(container: &[u8]) -> FormsFor {
-    static NAMED: OnceLock<[Vec<String>; 3]> = OnceLock::new();
-    let [paired, wide, unbounded] = NAMED.get_or_init(|| {
-        ["LEONIDA_PAIRED_FOR", "LEONIDA_WAVE_WIDE_FOR", "LEONIDA_LDS_BOUNDS_EXEMPT"].map(|switch| {
+    static NAMED: OnceLock<[Vec<String>; 4]> = OnceLock::new();
+    let [paired, wide, unbounded, pairs32] = NAMED.get_or_init(|| {
+        ["LEONIDA_PAIRED_FOR", "LEONIDA_WAVE_WIDE_FOR", "LEONIDA_LDS_BOUNDS_EXEMPT", "LEONIDA_WAVE32_PAIRS_FOR"].map(|switch| {
             let value = std::env::var(switch).ok();
             let value = match (switch, value) {
                 ("LEONIDA_LDS_BOUNDS_EXEMPT", None) => FACE_PROGRAMS.join(","),
@@ -214,12 +218,12 @@ fn forms_for(container: &[u8]) -> FormsFor {
             named
         })
     });
-    if paired.is_empty() && wide.is_empty() && unbounded.is_empty() {
+    if paired.is_empty() && wide.is_empty() && unbounded.is_empty() && pairs32.is_empty() {
         return FormsFor::default();
     }
     let hash = blake3::hash(container).to_hex();
     let is = |names: &[String]| names.iter().any(|h| hash.starts_with(h.as_str()));
-    FormsFor { paired_first: is(paired), wide: is(wide), lds_unbounded: is(unbounded) }
+    FormsFor { paired_first: is(paired), wide: is(wide), lds_unbounded: is(unbounded), wave32_pairs: is(pairs32) }
 }
 
 /// The programs that use group-shared memory past the size their header gives: the face
@@ -253,6 +257,9 @@ fn key_for(build: [u8; 32], forms: FormsFor) -> [u8; 32] {
     hash.update(&[u8::from(forms.paired_first), u8::from(forms.wide)]);
     if forms.lds_unbounded {
         hash.update(b"lds unbounded");
+    }
+    if forms.wave32_pairs {
+        hash.update(b"wave32 pairs");
     }
     *hash.finalize().as_bytes()
 }

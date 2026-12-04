@@ -1814,7 +1814,7 @@ pub(crate) fn wave32_pairs() -> bool {
         return on;
     }
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var_os("LEONIDA_WAVE32_PAIRS").is_some_and(|v| v == "1"))
+    *ON.get_or_init(|| std::env::var_os("LEONIDA_WAVE32_PAIRS").is_some_and(|v| v == "1")) || super::named_wave32_pairs()
 }
 
 /// Whether the host refuses a compute program lowered for console waves of `wave` lanes in

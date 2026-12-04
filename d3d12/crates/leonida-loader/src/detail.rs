@@ -215,6 +215,66 @@ fn hold(base: usize, held: Vec<(usize, f32)>) {
     }
 }
 
+pub(crate) const AB_ENV: &str = "LEONIDA_DETAIL_AB";
+/// How long each side of an A/B test lasts: some log lines of frame rate and draws each, after the streaming the
+/// change starts.
+pub(crate) const AB_SECONDS: u64 = 20;
+
+/// One side of an A/B test: its name in the log and the globals' values while it lasts.
+pub(crate) struct Side {
+    pub(crate) name: &'static str,
+    pub(crate) values: Vec<(usize, f32)>,
+}
+
+/// `LEONIDA_DETAIL_AB`: a test that swaps one setting between its ends every [`AB_SECONDS`], said in the log at
+/// each swap, so a player standing still sees in the draws per frame what the setting is worth in one place
+/// (the draws differ several times over from one view to the next, so runs on their own cannot tell).
+/// `lod`: the detail distance at 50 m (scale 0.05) and 1000 m (scale 1); `cull`: the small-object threshold at
+/// 1 (as shipped) and 16.
+pub(crate) fn ab_sides(spec: &str) -> Option<[Side; 2]> {
+    match spec.trim().to_ascii_lowercase().as_str() {
+        "lod" => Some([
+            Side { name: "lod near (50 m)", values: vec![(LOD_SCALE_GLOBAL, 0.05), (LOD_METRES_GLOBAL, 50.0)] },
+            Side { name: "lod far (1000 m)", values: vec![(LOD_SCALE_GLOBAL, 1.0), (LOD_METRES_GLOBAL, 1000.0)] },
+        ]),
+        "cull" => Some([
+            Side { name: "small cull 1 (as shipped)", values: vec![(SMALL_CULL_GLOBAL, 1.0)] },
+            Side { name: "small cull 16", values: vec![(SMALL_CULL_GLOBAL, 16.0)] },
+        ]),
+        _ => None,
+    }
+}
+
+/// The side an A/B test is on `seconds` into it.
+pub(crate) fn ab_side_at(seconds: u64) -> usize {
+    ((seconds / AB_SECONDS) % 2) as usize
+}
+
+/// Runs the A/B test of `sides` on the image at `base`: the globals kept at the current side's values.
+#[cfg(windows)]
+fn alternate(base: usize, sides: [Side; 2]) {
+    let spawned = std::thread::Builder::new().name("polaris-detail-ab".into()).spawn(move || {
+        let start = std::time::Instant::now();
+        let mut on = usize::MAX;
+        loop {
+            let side = ab_side_at(start.elapsed().as_secs());
+            if side != on {
+                on = side;
+                tracing::info!(side = sides[side].name, "detail A/B: now");
+            }
+            for &(offset, value) in &sides[side].values {
+                // SAFETY: an aligned global in the data of the title's image, which stays mapped; the title reads
+                // and writes it with plain 32-bit loads and stores as well.
+                unsafe { ((base + offset) as *mut u32).write_volatile(value.to_bits()) };
+            }
+            std::thread::sleep(std::time::Duration::from_millis(250));
+        }
+    });
+    if let Err(e) = spawned {
+        tracing::warn!(error = %e, "detail A/B: no thread");
+    }
+}
+
 /// Applies what the switches ask for and keeps it so. Returns how many places were changed. Called after
 /// `LEONIDA_PATCH`'s byte patches, which expect the title's own bytes at these places and are all left out if one
 /// of them is not.
@@ -247,6 +307,17 @@ pub(crate) unsafe fn apply_asked(base: usize, size: usize) -> usize {
         } else {
             tracing::warn!(what = place.what, "detail: not patched");
         }
+    }
+    let ab = std::env::var(AB_ENV).ok().filter(|s| !is_off(s));
+    match ab.as_deref().map(|s| (s, ab_sides(s))) {
+        Some((_, Some(sides))) => {
+            // The test owns its globals: nothing else keeps them.
+            held.retain(|(g, _)| sides.iter().all(|s| s.values.iter().all(|(t, _)| t != g)));
+            tracing::info!(seconds = AB_SECONDS, a = sides[0].name, b = sides[1].name, "detail A/B: swapping every");
+            alternate(base, sides);
+        }
+        Some((spec, None)) => tracing::warn!("{AB_ENV}={spec}: expected lod or cull"),
+        None => {}
     }
     if !held.is_empty() {
         hold(base, held);
@@ -333,6 +404,18 @@ mod tests {
     fn nothing_asked_changes_nothing() {
         assert!(plan_of(&[]).is_empty());
         assert!(plan_of(&[(LOD_SCALE_ENV, "off"), (SMALL_CULL_ENV, "0")]).is_empty());
+    }
+
+    #[test]
+    fn ab_tests_swap_one_setting_between_its_ends() {
+        let [near, far] = ab_sides(" LOD ").unwrap();
+        assert_eq!(near.values, vec![(LOD_SCALE_GLOBAL, 0.05), (LOD_METRES_GLOBAL, 50.0)]);
+        assert_eq!(far.values, vec![(LOD_SCALE_GLOBAL, 1.0), (LOD_METRES_GLOBAL, metres_of(1.0))]);
+        let [a, b] = ab_sides("cull").unwrap();
+        assert_eq!((a.values[0].0, b.values[0].0), (SMALL_CULL_GLOBAL, SMALL_CULL_GLOBAL));
+        assert!(ab_sides("shadows").is_none());
+        let sides: Vec<usize> = [0, AB_SECONDS - 1, AB_SECONDS, 2 * AB_SECONDS - 1, 2 * AB_SECONDS].map(ab_side_at).into();
+        assert_eq!(sides, [0, 0, 1, 1, 0]);
     }
 
     #[test]

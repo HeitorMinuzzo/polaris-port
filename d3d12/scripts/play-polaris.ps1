@@ -71,6 +71,9 @@
 #                 objects culled sooner.
 # -VehicleLodBias B LEONIDA_VEHICLE_LOD_BIAS (-2 to 4; off here, which leaves -Patches low's 1.5; the title ships 0.0):
 #                 lower vehicle models.
+# -AbDetail W     LEONIDA_DETAIL_AB (lod or cull; a test): every 20 s the setting swaps between its ends, said in the log
+#                 ('detail A/B: now'): lod is the detail distance at 50 m and 1000 m, cull the small-object threshold at 1
+#                 and 16. Stand still: the draws per frame of the log's lines on each side tell what it is worth there.
 # -InPlace        LEONIDA_INPLACE=1: windows of title memory outside buffers are given to the card as the title's own memory
 #                 instead of copies in memory shared with the card (experimental: less RAM; their pages stay locked in it).
 # -TrimS N        LEONIDA_ALLOCATOR_TRIM_S=N: command allocators (and idle host lists) older than N seconds are taken anew
@@ -128,6 +131,7 @@ param(
     [string]$LodMetres = 'off',
     [string]$SmallCull = 'off',
     [string]$VehicleLodBias = 'off',
+    [ValidateSet('', 'lod', 'cull')][string]$AbDetail = '',
     [int]$TrimS = 0,
     [int]$CardWindowsMB = 3072,
     [int]$ReserveCard = 1,
@@ -175,6 +179,7 @@ foreach ($lod in @(@('LEONIDA_LOD_SCALE', $LodScale), @('LEONIDA_LOD_METRES', $L
         @('LEONIDA_VEHICLE_LOD_BIAS', $VehicleLodBias))) {
     if ($lod[1] -and $lod[1] -ne 'off') { $weak[$lod[0]] = $lod[1] }
 }
+if ($AbDetail) { $weak.LEONIDA_DETAIL_AB = $AbDetail }
 if ($TrimS -gt 0) { $weak.LEONIDA_ALLOCATOR_TRIM_S = "$TrimS" }
 if ($CardWindowsMB -gt 0) { $weak.LEONIDA_CARD_WINDOWS_MB = "$CardWindowsMB" }
 if ($ReserveCard -gt 0) { $weak.LEONIDA_CARD_RESERVE_BUDGETS = '1' }

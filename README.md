@@ -1,4 +1,6 @@
-# polaris-port
+# 🇧🇷 polaris-port
+
+**🇧🇷 Brazilian Project**
 
 **A compatibility layer for Xbox Series games on modest PCs.** Performance first, graphics second: the aim is to run
 on older graphics cards without mesh shaders, barycentrics or 32-lane waves, starting with the Radeon RX 580.
@@ -30,8 +32,11 @@ Tested on one PC: Radeon RX 580 8 GB, Core i5-9400F, 16 GB of RAM, Windows 11.
 | 4. Fitting in 16 GB of RAM | **Working.** The memory the card shares with the CPU (half of the RAM on Windows) no longer runs out |
 | 5. Everything drawn, at a playable frame rate | **In progress** (see below) |
 
-What a run on the RX 580 looks like now (2026-12-03): the world is drawn at **about 4 frames a second** (a frame
-takes 230-240 ms standing still), with `Teste-Wave32.cmd`. How fast depends a lot on where the camera is:
+What a run on the RX 580 looks like now (2026-12-04): the world is drawn at **about 4 to 5 frames a second**, with
+peaks of 6-7 (five runs of 3-6 minutes walking through the prison: medians of 2.7, 3.8, 3.9, 5.2 and 5.4 frames a
+second; the day before, about 4). The runs differ too much from one another to say the rate went up: the draws a
+frame swing from about 800 to 6,000 within one run, with where the camera looks. How fast depends a lot on where
+the camera is:
 
 | Place (same settings, `-ScratchFloor -Wave32Shared`) | Draws a frame | A frame | Frames a second |
 |---|---|---|---|
@@ -39,7 +44,18 @@ takes 230-240 ms standing still), with `Teste-Wave32.cmd`. How fast depends a lo
 | The same cell, fog and `spsetup` left out (the new default) | ~5,000 | ~282 ms | ~3.5 |
 | Walking through the prison | 3,800-4,200 | 145-240 ms | 4-7 |
 
-Measured the same day:
+New on 2026-12-04:
+
+- **A launcher with a window** (`d3d12/apps/polaris-launcher`, Tauri + React): profiles, graphics and test settings,
+  the Play button, and each run's frame rate, CPU time and draws a frame read from its log.
+- **The detail distance is now held for the whole run** (`-LodMetres`, `-LodScale`, `-SmallCull`,
+  `-VehicleLodBias`): the game puts its own value back some 40 s in, and a thread of ours puts ours back.
+  Whether 50 m cuts draws is not known yet: `Teste-DistanciaAB.cmd` swaps between 50 m and 1000 m every 20 s in the
+  same place to tell.
+- **`-Wave32Pairs` was tried in the game**: the world is drawn, but white blown-out blobs show when looking at a
+  window with strong sun. `-Wave32Shared` stays the default.
+
+Measured on 2026-12-03:
 
 - **Fog and the screen probes' main ray setup are now left out by default** (`-Skip` default
   `bvhskin,killfx,fog,spsetup`). In one run (A/B, 10 s turns) the four phases standing in the cell took 307 ms with
@@ -65,8 +81,8 @@ What is still open:
   TAA2U's resolve uses its wave only for a shortcut: two counts of lanes and branches on "every lane" (a fast path
   when the whole wave agrees), and two reads of a value that is the same in every lane. With both console waves in one
   host wave the shortcut is taken less often, which should not change the picture; the others are not checked.
-  A half-wave lowering is now in (branch `polaris/overnight`, `-Wave32Pairs`, `Teste-Wave32Pares.cmd`; not yet tried
-  in the game): two console waves still share a 64-lane wave, but each keeps lane numbers, lane masks, its first lane,
+  A half-wave lowering is now in (`-Wave32Pairs`, `Teste-Wave32Pares.cmd`; in the game it gives white blobs at sunny
+  windows, still to be found): two console waves still share a 64-lane wave, but each keeps lane numbers, lane masks, its first lane,
   wave sums and prefixes to its own 32 lanes, as on the console. Offline all 12 translate and pass the validator, and
   a test on the RX 580 gives each half its own lanes, mask counts and first lane.
 - **Some character and vehicle materials** failed to translate on a card without barycentrics ("no input row
@@ -155,6 +171,7 @@ times each of the game's commands on the card.
 | `-Wave32Shared` | runs compute shaders of several 32-lane console waves two to a 64-lane wave (a test: brings the world back, may be wrong in places) |
 | `-Wave32Pairs` | the same, but each console wave keeps its wave operations to its own 32 lanes, as on the console (a test, not yet tried in the game) |
 | `-LodMetres 50` | the distance detailed models are drawn to, in metres, held for the whole run (off by default: `-Patches low` already puts it at 97 m; 50 cuts nearer). After VIctory-xmem |
+| `-AbDetail lod` | a test: every 20 s the detail distance swaps between 50 m and 1000 m, said in the log (`detail A/B: now`), so standing still shows what it is worth in draws per frame in one place (`cull`: the small-object threshold at 1 and 16). `Teste-DistanciaAB.cmd` |
 | `-LodScale` / `-SmallCull` / `-VehicleLodBias` | the same as scale (`S * 950 + 50` m), small-object culling and lower vehicle models, held for the run (off by default, which leaves `-Patches low`'s 0.05, 3.5 and 1.5) |
 | `-MeshPasses 1` | passes of an emulated indirect mesh draw (1 by default; 0 leaves the runtime's 4) |
 | `-Measure` | a diagnostics run: timelines of a few frames, the card's time on the runtime's own lists and on the game's, the runs of mesh draws, and a profile of the runtime's threads, into the log folder (do not read its frame rate) |

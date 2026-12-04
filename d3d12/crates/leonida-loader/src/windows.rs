@@ -129,6 +129,13 @@ pub fn load(prepared: &PreparedImage, dir: &Path) -> Result<LoadedImage> {
         if patched > 0 {
             tracing::info!(patched, "byte patches ({})", crate::hooks::PATCH_ENV);
         }
+        // Polaris: the LOD distance and culling asked for (`LEONIDA_LOD_SCALE` and others, detail.rs), kept so;
+        // after LEONIDA_PATCH, which expects the title's own bytes at those places.
+        // SAFETY: just mapped, and no title code has run.
+        let detail = unsafe { crate::detail::apply_asked(loaded.base(), loaded.info.size_of_image as usize) };
+        if detail > 0 {
+            tracing::info!(places = detail, "detail ({})", crate::detail::LOD_SCALE_ENV);
+        }
     }
     tracing::info!(
         base = format_args!("{:#x}", loaded.base()),

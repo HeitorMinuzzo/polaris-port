@@ -154,6 +154,8 @@ times each of the game's commands on the card.
 | `-IdleShed 1` | idle host lists give their command allocators back (1 by default; 0 turns it off) |
 | `-Wave32Shared` | runs compute shaders of several 32-lane console waves two to a 64-lane wave (a test: brings the world back, may be wrong in places) |
 | `-Wave32Pairs` | the same, but each console wave keeps its wave operations to its own 32 lanes, as on the console (a test, not yet tried in the game) |
+| `-LodMetres 50` | the distance detailed models are drawn to, in metres, held for the whole run (off by default: `-Patches low` already puts it at 97 m; 50 cuts nearer). After VIctory-xmem |
+| `-LodScale` / `-SmallCull` / `-VehicleLodBias` | the same as scale (`S * 950 + 50` m), small-object culling and lower vehicle models, held for the run (off by default, which leaves `-Patches low`'s 0.05, 3.5 and 1.5) |
 | `-MeshPasses 1` | passes of an emulated indirect mesh draw (1 by default; 0 leaves the runtime's 4) |
 | `-Measure` | a diagnostics run: timelines of a few frames, the card's time on the runtime's own lists and on the game's, the runs of mesh draws, and a profile of the runtime's threads, into the log folder (do not read its frame rate) |
 | `-CardTiming` | times each of the game's commands on the card, by kind (a slow diagnostics run) |

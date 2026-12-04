@@ -2008,3 +2008,63 @@ fn one_d_wave64_group_skips_entry_ticket_barrier_and_keeps_thread_ids() {
         assert_eq!(out[0], want, "{label}: every 1-D console thread 0..127 must write its own slot");
     }
 }
+
+/// polaris-port: a console wave32 program in a group of 64 threads on a host of 64-lane waves
+/// only (an RX 580), two console waves to a host wave ([`lower::wave32_pairs`]). Each thread
+/// stores its lane in its console wave (`v_mbcnt`), the count of its wave's lanes below s0
+/// (`s_bcnt1` of a lane mask) and its wave's first thread (`v_readfirstlane`): with s0 = 40,
+/// 32 in the first wave and 8 in the second, whose first thread is 32. Without the halves
+/// the three are the host wave's (0..63, 40 and 0).
+#[test]
+fn two_console_waves_of_32_in_a_host_wave_of_64_keep_to_their_halves() {
+    let words = [
+        0xD765_0003, // v_mbcnt_lo_u32_b32 v3, exec_lo, 0
+        0x0001_007E,
+        0x7D88_0000, // v_cmp_gt_u32 vcc_lo, s0, v0
+        0xBE94_0F6A, // s_bcnt1_i32_b32 s20, vcc_lo
+        0x7E0C_0214, // v_mov_b32 v6, s20
+        0x7E2A_0500, // v_readfirstlane_b32 s21, v0
+        0x7E0E_0215, // v_mov_b32 v7, s21
+        0x3408_0082, // v_lshlrev_b32 v4, 2, v0
+        0x38 << 26 | 0x1C << 18 | 1 << 12,
+        0x80 << 24 | 2 << 16 | 3 << 8 | 4, // buffer_store_dword v3, v4, s[8:11], 0 offen
+        0x38 << 26 | 0x1C << 18 | 1 << 12 | 256,
+        0x80 << 24 | 2 << 16 | 6 << 8 | 4, // buffer_store_dword v6, v4, s[8:11], 0 offen offset:256
+        0x38 << 26 | 0x1C << 18 | 1 << 12 | 512,
+        0x80 << 24 | 2 << 16 | 7 << 8 | 4, // buffer_store_dword v7, v4, s[8:11], 0 offen offset:512
+    ];
+    let native = native_of(&words, false, 64);
+    let p = ir::build(&native.code, native.wave64, native.vgprs).expect("ir::build");
+    let _one = super::valu_tests::ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let lower_with = |pairs: bool| {
+        let min = lower::TEST_HOST_MIN_WAVE.replace(Some(64));
+        let was_pairs = lower::TEST_WAVE32_PAIRS.replace(Some(pairs));
+        let was_shared = lower::TEST_WAVE32_SHARED.replace(Some(!pairs));
+        let shader = lowered_on(&native, &p, &HashSet::new(), 64);
+        lower::TEST_WAVE32_SHARED.set(was_shared);
+        lower::TEST_WAVE32_PAIRS.set(was_pairs);
+        lower::TEST_HOST_MIN_WAVE.set(min);
+        shader.expect("lower")
+    };
+    let shader = lower_with(true);
+    assert_ne!(shader.dxil, lower_with(false).dxil, "the halves change the lane operations");
+    if let Ok(mut v) = validator::Validator::load(validator::Validator::default_path().as_deref()) {
+        let mut copy = shader.dxil.clone();
+        v.validate(&mut copy).expect("DXIL validation failed");
+    }
+    match Host::new(false).ok().and_then(|h| h.wave_lanes()) {
+        Some((64, _)) => {}
+        _ => {
+            eprintln!("not a host of 64-lane waves only; not run");
+            return;
+        }
+    }
+    let Some(out) = whole_uav(&shader, [40, 0], 192) else { return };
+    let want: Vec<u32> = (0..64u32)
+        .map(|t| t % 32)
+        .chain((0..64).map(|t| if t < 32 { 32 } else { 8 }))
+        .chain((0..64).map(|t| t / 32 * 32))
+        .collect();
+    assert_eq!(out, want, "lanes, counts below s0 and first threads of each console wave");
+    eprintln!("ran on the hardware device: two console waves of 32 in one host wave of 64");
+}

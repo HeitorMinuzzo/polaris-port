@@ -1774,7 +1774,7 @@ pub(super) fn host_min_wave() -> u32 {
 /// nothing beside them, so lane numbers, lane reads, ballots (their high 32 bits clear) and
 /// wave-wide operations are the console wave's as they are.
 pub(super) fn wave_declared(wave: u32, group: u32) -> bool {
-    !(wave == 32 && (group <= 32 || wave32_shared()) && host_min_wave() > 32)
+    !(wave == 32 && (group <= 32 || wave32_shared() || wave32_pairs()) && host_min_wave() > 32)
 }
 
 /// polaris-port, a test (`LEONIDA_WAVE32_SHARED=1`; off by default): on a host of 64-lane
@@ -1799,6 +1799,22 @@ pub(crate) fn wave32_shared() -> bool {
 thread_local! {
     /// A test's choice for [`wave32_shared`], for its thread only.
     pub(super) static TEST_WAVE32_SHARED: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+    /// A test's choice for [`wave32_pairs`], for its thread only.
+    pub(super) static TEST_WAVE32_PAIRS: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+}
+
+/// polaris-port (`LEONIDA_WAVE32_PAIRS=1`; off by default): on a host of 64-lane waves only, a
+/// compute program lowered for console waves of 32 in groups of more than 32 threads runs
+/// without `WaveSize`, two console waves to a host wave, as with [`wave32_shared`], but its
+/// lane operations keep to their half of the host wave (`Shader::pair32`): lane numbers,
+/// ballots, lane reads, the first lane, wave sums and prefixes are the console wave's.
+pub(crate) fn wave32_pairs() -> bool {
+    #[cfg(test)]
+    if let Some(on) = TEST_WAVE32_PAIRS.get() {
+        return on;
+    }
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("LEONIDA_WAVE32_PAIRS").is_some_and(|v| v == "1"))
 }
 
 /// Whether the host refuses a compute program lowered for console waves of `wave` lanes in
@@ -1806,7 +1822,7 @@ thread_local! {
 /// where they are 64 lanes only (a group of several console waves of 32 would share host
 /// waves, whose lane operations then cross from one console wave into the other).
 pub(super) fn host_refuses_wave(wave: u32, group: u32) -> bool {
-    wave == 64 && host_max_wave() == 32 || wave == 32 && host_min_wave() > 32 && group > 32 && !wave32_shared()
+    wave == 64 && host_max_wave() == 32 || wave == 32 && host_min_wave() > 32 && group > 32 && !wave32_shared() && !wave32_pairs()
 }
 
 thread_local! {
@@ -1955,7 +1971,8 @@ pub fn host_settings() -> [u32; 7] {
         host_rdna(),
         u32::from(host_inline_rt()),
         host_min_wave(),
-        u32::from(emulate_mesh()) | u32::from(!host_barycentrics()) << 1 | u32::from(wave32_shared()) << 2,
+        u32::from(emulate_mesh()) | u32::from(!host_barycentrics()) << 1 | u32::from(wave32_shared()) << 2
+            | u32::from(wave32_pairs()) << 3,
     ]
 }
 
@@ -3304,6 +3321,8 @@ impl<'a> Lower<'a> {
             if console_lanes || one_wave && s.lds_dwords > 0 {
                 s.wave_size = Some(wave);
                 s.wave_undeclared = !wave_declared(wave, group);
+                // two console waves to a host wave, each in its half
+                s.pair32 = s.wave_undeclared && wave == 32 && group > 32 && wave32_pairs();
             }
         }
         // Console groups of 32 threads run several to a host group (`group_pack`), where nothing
@@ -4199,7 +4218,7 @@ impl<'a> Lower<'a> {
         let four = self.s.m.named_struct("dx.types.fouri32", vec![i32t; 4]);
         let yes = self.s.m.bool(true);
         let ballot = self.s.op(c, "waveActiveBallot", Attr::NoUnwind, four, 116, &[yes]);
-        let (b_lo, b_hi) = (self.s.m.extract(c, ballot, 0), self.s.m.extract(c, ballot, 1));
+        let (b_lo, b_hi) = self.s.ballot_words(c, ballot);
         let me = self.s.op(c, "waveGetLaneIndex", Attr::ReadOnly, i32t, 111, &[]);
         let (z, one, k31, k32) = (self.s.m.i32(0), self.s.m.i32(1), self.s.m.i32(31), self.s.m.i32(32));
         let mut sum = self
@@ -4300,7 +4319,7 @@ impl<'a> Lower<'a> {
             let four = self.s.m.named_struct("dx.types.fouri32", vec![i32t; 4]);
             let yes = self.s.m.bool(true);
             let r = self.s.op(c, "waveActiveBallot", Attr::NoUnwind, four, 116, &[yes]);
-            (self.s.m.extract(c, r, 0), self.s.m.extract(c, r, 1))
+            self.s.ballot_words(c, r)
         });
         // `v` of the first lane here of the `n` (a power of two) lanes from `base`: +0 of none
         let first_of = |l: &mut Self, v: V, base: V, n: u32| {
@@ -6001,7 +6020,7 @@ impl<'a> Lower<'a> {
                     .s
                     .op(at, "waveActiveBallot", Attr::NoUnwind, four, 116, &[bit]);
                 self.s.flags |= flags::WAVE_OPS;
-                let mut xy = (self.s.m.extract(at, r, 0), self.s.m.extract(at, r, 1));
+                let mut xy = self.s.ballot_words(at, r);
                 if let Some(upper) = upper {
                     let r = self.s.op(at, "waveActiveBallot", Attr::NoUnwind, four, 116, &[upper]);
                     xy.1 = self.s.m.extract(at, r, 0);
@@ -7968,7 +7987,7 @@ impl<'a> Lower<'a> {
         };
         let four = self.s.m.named_struct("dx.types.fouri32", vec![i32t; 4]);
         let r = self.s.op(c, "waveActiveBallot", Attr::NoUnwind, four, 116, &[g]);
-        let (lo, hi) = (self.s.m.extract(c, r, 0), self.s.m.extract(c, r, 1));
+        let (lo, hi) = self.s.ballot_words(c, r);
         let (z, k32) = (self.s.m.i32(0), self.s.m.i32(32));
         // FirstbitLo (dx.op 32): the lowest set bit
         let flo = self.s.op(c, "unaryBits.i32", Attr::ReadNone, i32t, 32, &[lo]);
@@ -12240,8 +12259,7 @@ impl<'a> Lower<'a> {
                     let mask = self.s.op(
                         c, "waveActiveBallot", Attr::NoUnwind, four, 116, &[enabled],
                     );
-                    let lo = self.s.m.extract(c, mask, 0);
-                    let hi = self.s.m.extract(c, mask, 1);
+                    let (lo, hi) = self.s.ballot_words(c, mask);
                     let lower = self.s.m.cmp(c, pred::IULT, src, k32);
                     let word = self.s.m.select(c, lower, lo, hi);
                     let bit = self.s.m.bin(c, Bin::And, src, k31);

@@ -2,7 +2,7 @@
 //! the `dx.op` declarations it calls, its signatures and bound resources,
 //! and the metadata and container that wrap it up (SM 6.6, validator 1.6).
 
-use super::bitcode::{Attr, Md, Module, Ty, V};
+use super::bitcode::{Attr, Bin, Cast, Md, Module, Ty, V, pred};
 use super::container::{self, Binding, Psv, SigElement};
 
 /// Where the shader reads its user data: `b0` in this space.
@@ -464,6 +464,13 @@ pub(crate) struct Shader {
     /// no waves of it, and the program is exact in its wider ones ([`super::lower`]'s
     /// `wave_declared`).
     pub wave_undeclared: bool,
+    /// polaris-port (`LEONIDA_WAVE32_PAIRS=1`): a console wave32 program whose groups of more
+    /// than 32 threads run two console waves to a 64-lane host wave. Its lane operations
+    /// ([`Self::op`]) keep to the lane's half: lane numbers are 0..32 in each, a ballot is the
+    /// half's 32 bits ([`Self::ballot_words`]), a wave sum or the first lane the half's.
+    pub pair32: bool,
+    /// With [`Self::pair32`]: the lane in its half and whether it is the upper half.
+    pair32_lane: Option<(V, V)>,
     /// Thread-group shared memory, in dwords.
     pub lds_dwords: u32,
     /// Leonida: the console program's own LDS allocation, in dwords, where the translator keeps
@@ -531,6 +538,8 @@ impl Shader {
             threads: None,
             wave_size: None,
             wave_undeclared: false,
+            pair32: false,
+            pair32_lane: None,
             lds_dwords: 0,
             program_lds_dwords: None,
             lds: None,
@@ -556,8 +565,162 @@ impl Shader {
         g
     }
 
-    /// Calls `dx.op.<name>` (class and overload) with `opcode` and `args`.
+    /// Calls `dx.op.<name>` (class and overload) with `opcode` and `args`; with
+    /// [`Self::pair32`], a wave operation as its half of the host wave gives it.
     pub fn op(
+        &mut self,
+        block: usize,
+        name: &str,
+        attr: Attr,
+        ret: Ty,
+        opcode: u32,
+        args: &[V],
+    ) -> V {
+        if self.pair32 && name.starts_with("wave") {
+            return self.pair_op(block, name, attr, ret, opcode, args);
+        }
+        self.op_raw(block, name, attr, ret, opcode, args)
+    }
+
+    /// The two low words of a `waveActiveBallot` result `r`: with [`Self::pair32`], the bits
+    /// of the lane's half, and 0.
+    pub fn ballot_words(&mut self, block: usize, r: V) -> (V, V) {
+        let (lo, hi) = (self.m.extract(block, r, 0), self.m.extract(block, r, 1));
+        if !self.pair32 {
+            return (lo, hi);
+        }
+        let (_, upper) = self.pair_lane();
+        let word = self.m.select(block, upper, hi, lo);
+        (word, self.m.i32(0))
+    }
+
+    /// With [`Self::pair32`]: the lane in its half, and whether it is the upper half (made
+    /// once, in the entry block).
+    fn pair_lane(&mut self) -> (V, V) {
+        if let Some(l) = self.pair32_lane {
+            return l;
+        }
+        let (e, i32t) = (self.entry, self.t.i32);
+        let raw = self.op_raw(e, "waveGetLaneIndex", Attr::ReadOnly, i32t, 111, &[]);
+        let (k31, k32) = (self.m.i32(31), self.m.i32(32));
+        let lane = self.m.bin(e, Bin::And, raw, k31);
+        let upper = self.m.cmp(e, pred::IUGE, raw, k32);
+        self.pair32_lane = Some((lane, upper));
+        (lane, upper)
+    }
+
+    /// The bits of `c` in the lane's half of the host wave ([`Self::pair32`]).
+    fn half_ballot(&mut self, block: usize, c: V) -> V {
+        let i32t = self.t.i32;
+        let four = self.m.named_struct("dx.types.fouri32", vec![i32t; 4]);
+        let r = self.op_raw(block, "waveActiveBallot", Attr::NoUnwind, four, 116, &[c]);
+        self.ballot_words(block, r).0
+    }
+
+    /// A wave operation of a console wave of 32 that is one half of a 64-lane host wave
+    /// ([`Self::pair32`]): the half's own, from host operations over the whole wave.
+    fn pair_op(&mut self, block: usize, name: &str, attr: Attr, ret: Ty, opcode: u32, args: &[V]) -> V {
+        self.flags |= flags::WAVE_OPS;
+        let i32t = self.t.i32;
+        let (lane, upper) = self.pair_lane();
+        let (z, k31, k32) = (self.m.i32(0), self.m.i32(31), self.m.i32(32));
+        match opcode {
+            // waveGetLaneIndex
+            111 => lane,
+            // waveAnyTrue, waveAllTrue (all: none false)
+            113 => {
+                let w = self.half_ballot(block, args[0]);
+                self.m.cmp(block, pred::NE, w, z)
+            }
+            114 => {
+                let yes = self.m.bool(true);
+                let not = self.m.bin(block, Bin::Xor, args[0], yes);
+                let w = self.half_ballot(block, not);
+                self.m.cmp(block, pred::EQ, w, z)
+            }
+            // waveReadLaneAt: the lane of this half
+            117 => {
+                let base = self.m.select(block, upper, k32, z);
+                let l = self.m.bin(block, Bin::And, args[1], k31);
+                let l = self.m.bin(block, Bin::Or, l, base);
+                self.op_raw(block, name, attr, ret, 117, &[args[0], l])
+            }
+            // waveReadLaneFirst: the first lane here of this half (one there is: this one)
+            118 => {
+                let yes = self.m.bool(true);
+                let w = self.half_ballot(block, yes);
+                let first = self.op_raw(block, "unaryBits.i32", Attr::ReadNone, i32t, 32, &[w]);
+                let first = self.m.bin(block, Bin::And, first, k31);
+                let base = self.m.select(block, upper, k32, z);
+                let at = self.m.bin(block, Bin::Or, first, base);
+                let read = name.replacen("waveReadLaneFirst", "waveReadLaneAt", 1);
+                self.op_raw(block, &read, attr, ret, 117, &[args[0], at])
+            }
+            // waveActiveOp, waveActiveBit, wavePrefixOp: the other half's lanes take the
+            // operation's identity
+            119..=121 => {
+                let Some(id) = self.wave_identity(block, name, opcode, args) else {
+                    panic!("polaris-port: no half-wave form of {name}");
+                };
+                let x = args[0];
+                let mine_hi = self.m.select(block, upper, x, id);
+                let mut rest = args.to_vec();
+                rest[0] = mine_hi;
+                let r_hi = self.op_raw(block, name, attr, ret, opcode, &rest);
+                // (a prefix of the low half is the whole wave's prefix there)
+                rest[0] = if opcode == 121 { x } else { self.m.select(block, upper, id, x) };
+                let r_lo = self.op_raw(block, name, attr, ret, opcode, &rest);
+                self.m.select(block, upper, r_hi, r_lo)
+            }
+            _ => self.op_raw(block, name, attr, ret, opcode, args),
+        }
+    }
+
+    /// The identity of the wave operation `name` (`opcode` 119 to 121, its kind and
+    /// signedness in `args`), of the type of its operand.
+    fn wave_identity(&mut self, block: usize, name: &str, opcode: u32, args: &[V]) -> Option<V> {
+        let kind = self.m.int_value(*args.get(1)?)?;
+        let unsigned = args.get(2).and_then(|&u| self.m.int_value(u)).is_some_and(|u| u != 0);
+        let ty = self.m.type_of(args[0]);
+        if opcode == 120 {
+            // And, Or, Xor
+            return Some(self.m.int_const(ty, if kind == 0 { -1 } else { 0 }));
+        }
+        let sfx = name.rsplit('.').next()?;
+        match sfx {
+            "i32" | "i64" => {
+                let wide = sfx == "i64";
+                let v = match (kind, unsigned) {
+                    (0, _) => 0,
+                    (1, _) => 1,
+                    (2, true) => -1,
+                    (2, false) if wide => i64::MAX,
+                    (2, false) => i64::from(i32::MAX),
+                    (3, true) => 0,
+                    (3, false) if wide => i64::MIN,
+                    (3, false) => i64::from(i32::MIN),
+                    _ => return None,
+                };
+                Some(self.m.int_const(ty, v))
+            }
+            "f32" | "f64" => {
+                // -0 for sums (x + -0 is x, -0 included), 1, +inf, -inf
+                let bits = match kind {
+                    0 => 0x8000_0000,
+                    1 => 0x3f80_0000,
+                    2 => 0x7f80_0000,
+                    3 => 0xff80_0000,
+                    _ => return None,
+                };
+                let f = self.m.f32(bits);
+                Some(if sfx == "f64" { self.m.cast(block, Cast::FpExt, f, ty) } else { f })
+            }
+            _ => None,
+        }
+    }
+
+    /// [`Self::op`] as it is, never lowered for [`Self::pair32`].
+    pub fn op_raw(
         &mut self,
         block: usize,
         name: &str,

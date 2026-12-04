@@ -59,12 +59,16 @@ What is still open:
 - **The anti-aliasing (TAA) resolve** and three other compute shaders are written for groups of several 32-lane
   console waves. On a 64-lane card they only run with a test switch (`-Wave32Shared`) that puts two console waves in
   one host wave. Without it the world is black under the HUD; with it, wave operations reach across both halves, so
-  the picture may be wrong in places. A proper half-wave lowering is next. Offline (2026-12-04), 12 of the game's
+  the picture may be wrong in places. Offline (2026-12-04), 12 of the game's
   3,489 compute shaders are refused this way: TAA2 and TAA2U's resolve, the screen probes' G-buffer resolve, a light
   probe job sort, the local lights' gather, the water's particles and five of its tessellation passes, and the lips.
   TAA2U's resolve uses its wave only for a shortcut: two counts of lanes and branches on "every lane" (a fast path
   when the whole wave agrees), and two reads of a value that is the same in every lane. With both console waves in one
   host wave the shortcut is taken less often, which should not change the picture; the others are not checked.
+  A half-wave lowering is now in (branch `polaris/overnight`, `-Wave32Pairs`, `Teste-Wave32Pares.cmd`; not yet tried
+  in the game): two console waves still share a 64-lane wave, but each keeps lane numbers, lane masks, its first lane,
+  wave sums and prefixes to its own 32 lanes, as on the console. Offline all 12 translate and pass the validator, and
+  a test on the RX 580 gives each half its own lanes, mask counts and first lane.
 - **Some character and vehicle materials** failed to translate on a card without barycentrics ("no input row
   left", ~50 draws a frame): 309 of the game's 12,101 pixel shaders. The extra vertex inputs they need are now packed
   one column each into any free room (branch `polaris/overnight`, not yet tried in the game): offline, 274 of the 309
@@ -149,6 +153,7 @@ times each of the game's commands on the card.
 | `-ReserveCard 1` | keeps the card's room for those windows ahead of textures (1 by default; 0 turns it off) |
 | `-IdleShed 1` | idle host lists give their command allocators back (1 by default; 0 turns it off) |
 | `-Wave32Shared` | runs compute shaders of several 32-lane console waves two to a 64-lane wave (a test: brings the world back, may be wrong in places) |
+| `-Wave32Pairs` | the same, but each console wave keeps its wave operations to its own 32 lanes, as on the console (a test, not yet tried in the game) |
 | `-MeshPasses 1` | passes of an emulated indirect mesh draw (1 by default; 0 leaves the runtime's 4) |
 | `-Measure` | a diagnostics run: timelines of a few frames, the card's time on the runtime's own lists and on the game's, the runs of mesh draws, and a profile of the runtime's threads, into the log folder (do not read its frame rate) |
 | `-CardTiming` | times each of the game's commands on the card, by kind (a slow diagnostics run) |

@@ -60,12 +60,15 @@ What is still open:
   console waves. On a 64-lane card they only run with a test switch (`-Wave32Shared`) that puts two console waves in
   one host wave. Without it the world is black under the HUD; with it, wave operations reach across both halves, so
   the picture may be wrong in places. A proper half-wave lowering is next.
-- **Some character and vehicle materials** (~50 draws a frame) still fail to translate on a card without
-  barycentrics ("no input row left").
+- **Some character and vehicle materials** failed to translate on a card without barycentrics ("no input row
+  left", ~50 draws a frame): 309 of the game's 12,101 pixel shaders. The extra vertex inputs they need are now packed
+  one column each into any free room (branch `polaris/overnight`, not yet tried in the game): offline, 274 of the 309
+  translate and pass the validator; the other 35 need more than the card's 32 input registers even packed.
 - **Speed**: the card is busy almost the whole frame (about 228 ms of it), and nearly all of that is the game's own
   work: the runtime's own lists take about 10 ms. The largest part is the emulated mesh shaders: some 3,800 small
   draws a frame, each separated from the next by barriers, where the card waits until everything it was given is
-  done. Recording runs of them together, phase by phase, is the next step. Keep the browser and other programs
+  done. Recording runs of them together, phase by phase (`LEONIDA_MESH_EMU_RUNS=1`), was tried and made no
+  difference (192 ms a frame against 188): the barriers are not what these draws cost. Keep the browser and other programs
   closed: with 16 GB of RAM the game leaves only 2-3 GB to spare, and less makes it stall for seconds.
 
 ## Fixes made for the RX 580

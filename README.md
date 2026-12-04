@@ -59,7 +59,12 @@ What is still open:
 - **The anti-aliasing (TAA) resolve** and three other compute shaders are written for groups of several 32-lane
   console waves. On a 64-lane card they only run with a test switch (`-Wave32Shared`) that puts two console waves in
   one host wave. Without it the world is black under the HUD; with it, wave operations reach across both halves, so
-  the picture may be wrong in places. A proper half-wave lowering is next.
+  the picture may be wrong in places. A proper half-wave lowering is next. Offline (2026-12-04), 12 of the game's
+  3,489 compute shaders are refused this way: TAA2 and TAA2U's resolve, the screen probes' G-buffer resolve, a light
+  probe job sort, the local lights' gather, the water's particles and five of its tessellation passes, and the lips.
+  TAA2U's resolve uses its wave only for a shortcut: two counts of lanes and branches on "every lane" (a fast path
+  when the whole wave agrees), and two reads of a value that is the same in every lane. With both console waves in one
+  host wave the shortcut is taken less often, which should not change the picture; the others are not checked.
 - **Some character and vehicle materials** failed to translate on a card without barycentrics ("no input row
   left", ~50 draws a frame): 309 of the game's 12,101 pixel shaders. The extra vertex inputs they need are now packed
   one column each into any free room (branch `polaris/overnight`, not yet tried in the game): offline, 274 of the 309

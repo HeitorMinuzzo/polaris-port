@@ -1,0 +1,104 @@
+import { Badge } from "@/components/ui/badge"
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Switch } from "@/components/ui/switch"
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import type { Settings, Wave32 } from "@/lib/api"
+
+type Update = (change: Partial<Settings>) => void
+type Flag = "no_emu_draw" | "no_emu_indirect" | "mesh_one_pixel" | "loop_limit" | "in_place" | "short_lists" | "measure" | "card_timing"
+
+const WAVES: Record<Wave32, string> = {
+  shared: "Duas ondas do console numa onda de 64 da placa. É o que traz o mundo de volta.",
+  pairs: "Como \"juntas\", mas cada onda fica nas suas 32 lanes, como no console. Ainda dá piscadas brancas.",
+  off: "Sem elas, o mundo fica preto debaixo do HUD. Só para teste.",
+}
+
+const FLAGS: { key: Flag; title: string; text: string; slow?: boolean }[] = [
+  { key: "no_emu_draw", title: "Sem desenho emulado", text: "A emulação de mesh calcula, mas não desenha." },
+  { key: "no_emu_indirect", title: "Sem execuções indiretas", text: "Emulação de mesh ligada, sem as execuções indiretas." },
+  { key: "mesh_one_pixel", title: "Mesh de 1 pixel", text: "Desenhos de mesh rodam os shaders, mas pintam só um pixel." },
+  { key: "loop_limit", title: "Laços curtos", text: "Laços dos shaders cortados em 4096 voltas. Retraduz os shaders." },
+  { key: "in_place", title: "Sem cópia de memória", text: "Experimental: usa menos RAM." },
+  { key: "short_lists", title: "Listas curtas", text: "Alocadores de comandos renovados a cada 5 s em vez de 30." },
+  { key: "measure", title: "Medir", text: "Linhas do tempo e profiler na pasta dos logs. O fps dessa execução não vale.", slow: true },
+  { key: "card_timing", title: "Cronometrar a placa", text: "Cada comando cronometrado na placa. Bem mais lento.", slow: true },
+]
+
+export function TestsPage({ settings: s, update }: { settings: Settings; update: Update }) {
+  const on = FLAGS.filter((f) => s[f.key]).length
+  return (
+    <div className="space-y-6">
+      <Card>
+        <CardHeader>
+          <CardTitle>Ondas de 32</CardTitle>
+          <CardDescription>Como rodam os shaders do TAA, da água e das sondas de luz numa placa de 64 lanes.</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <ToggleGroup type="single" variant="outline" value={s.wave32} onValueChange={(v) => v && update({ wave32: v as Wave32 })}>
+            {(
+              [
+                ["shared", "Juntas (padrão)"],
+                ["pairs", "Em pares (novo)"],
+                ["off", "Recusadas"],
+              ] as const
+            ).map(([value, label]) => (
+              <ToggleGroupItem key={value} value={value} className="px-4 data-[state=on]:bg-primary data-[state=on]:text-primary-foreground">
+                {label}
+              </ToggleGroupItem>
+            ))}
+          </ToggleGroup>
+          <p className="text-xs text-muted-foreground">{WAVES[s.wave32]}</p>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            Diagnóstico {on > 0 && <Badge>{on} ligado{on > 1 ? "s" : ""}</Badge>}
+          </CardTitle>
+          <CardDescription>Cada um isola uma parte do jogo, para achar a causa de um travamento.</CardDescription>
+        </CardHeader>
+        <CardContent className="divide-y divide-border">
+          {FLAGS.map(({ key, title, text, slow }) => (
+            <label key={key} className="flex cursor-pointer items-center justify-between gap-6 py-3.5 first:pt-0 last:pb-0">
+              <div>
+                <div className="flex items-center gap-2 text-sm font-medium">
+                  {title}
+                  {slow && (
+                    <Badge variant="outline" className="text-[10px] text-warn">
+                      lento
+                    </Badge>
+                  )}
+                </div>
+                <p className="mt-0.5 text-xs text-muted-foreground">{text}</p>
+              </div>
+              <Switch checked={s[key]} onCheckedChange={(v) => update({ [key]: v })} />
+            </label>
+          ))}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Registro</CardTitle>
+        </CardHeader>
+        <CardContent className="divide-y divide-border">
+          <label className="flex cursor-pointer items-center justify-between gap-6 pb-3.5">
+            <div>
+              <div className="text-sm font-medium">Gravar log</div>
+              <p className="mt-0.5 text-xs text-muted-foreground">Necessário para a aba Desempenho e o fps ao vivo.</p>
+            </div>
+            <Switch checked={s.log} onCheckedChange={(log) => update({ log })} />
+          </label>
+          <label className="flex cursor-pointer items-center justify-between gap-6 pt-3.5">
+            <div>
+              <div className="text-sm font-medium">Reserva de memória de rascunho</div>
+              <p className="mt-0.5 text-xs text-muted-foreground">O padrão dos launchers .cmd.</p>
+            </div>
+            <Switch checked={s.scratch_floor} onCheckedChange={(scratch_floor) => update({ scratch_floor })} />
+          </label>
+        </CardContent>
+      </Card>
+    </div>
+  )
+}

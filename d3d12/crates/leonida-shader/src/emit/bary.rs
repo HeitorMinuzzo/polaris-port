@@ -111,16 +111,17 @@ fn build(mut inputs: Vec<SigElement>, ps: &[SigElement]) -> Result<Vec<u8>, Shad
                 // Vertex k of the pixel program's own element at the row and column the index
                 // names (`plain_vertex_input`).
                 let (place, k) = (e.index / 2, e.index % 2 + 1);
+                let column = (place % 4) as u8;
                 let own = ps
                     .iter()
-                    .find(|i| i.row == Some(place / 4) && u32::from(i.col) == place % 4 && !ours(i))
+                    .find(|i| i.row == Some(place / 4) && (i.col..i.col + i.cols).contains(&column) && !ours(i))
                     .ok_or(unsupported("a vertex input of no element of the pixel shader"))?;
                 let id = written(&inputs, own).ok_or(unsupported("a vertex input the vertex shader does not write"))?;
                 if inputs[id].comp != e.comp {
                     return Err(unsupported("a vertex input of another type than its element"));
                 }
                 out.interp = 1;
-                Source::Corner { id, col: own.col - inputs[id].col, k }
+                Source::Corner { id, col: column - inputs[id].col, k }
             }
             10 => match written(&inputs, e) {
                 Some(id) => Source::Vertex { id, col: e.col - inputs[id].col },
@@ -275,5 +276,77 @@ mod tests {
         let mut missing = ps_inputs();
         missing.push(element("TEXCOORD", 7, 0, 9, 2, 7, 4));
         assert!(build(vs_outputs(), &missing).is_err());
+    }
+
+    /// Run by hand (`BARY_PS_DIR=<dir> cargo test -p leonida-shader -- --ignored
+    /// barycentric_stages_of_translated_pixel_programs`): for each translated pixel program
+    /// (`.dxil`) there that reads the inputs only a stage of ours writes, the stage made for a
+    /// vertex shader that writes the program's own inputs in the same registers, through the
+    /// validator. The programs are the user's own: nothing of them is kept here.
+    #[test]
+    #[ignore]
+    fn barycentric_stages_of_translated_pixel_programs() {
+        let Some(dir) = std::env::var_os("BARY_PS_DIR") else { return };
+        #[cfg(windows)]
+        let mut v = super::super::validator::Validator::load(super::super::validator::Validator::default_path().as_deref()).unwrap();
+        let (mut made, mut bad) = (0, Vec::new());
+        for f in std::fs::read_dir(dir).unwrap().flatten() {
+            let ps = std::fs::read(f.path()).unwrap();
+            if !super::super::needs_own_mesh_vs(&ps) {
+                continue;
+            }
+            let c = Container::parse(&ps).unwrap();
+            let inputs = super::super::signature(c.part(FourCC::ISG1).unwrap().data).unwrap();
+            let mut vs: Vec<SigElement> = inputs.iter().filter(|e| e.row.is_some() && !ours(e) && ![12, 13, 14, 15, 28, 29].contains(&e.kind)).cloned().collect();
+            if !vs.iter().any(|e| e.kind == 3) {
+                let next = inputs.iter().filter_map(|e| e.row).max().unwrap_or(0) + 1;
+                vs.push(element("SV_Position", 0, 3, 9, 0, next.min(31), 4));
+            }
+            match build(vs, &inputs) {
+                Ok(mut gs) => {
+                    made += 1;
+                    #[cfg(windows)]
+                    if let Err(e) = v.validate(&mut gs) {
+                        bad.push(format!("{}: {}", f.path().display(), e.lines().next().unwrap_or("")));
+                    }
+                    let _ = &mut gs;
+                }
+                Err(e) => bad.push(format!("{}: {e}", f.path().display())),
+            }
+        }
+        println!("{made} stages made");
+        assert!(bad.is_empty(), "{}", bad.join("
+"));
+    }
+
+    /// A vertex input of one column names a column inside its element (not the first), and is
+    /// packed into the free column of the element's own row: the stage takes that column of the
+    /// vertex shader's output, and the validator accepts the packed row.
+    #[test]
+    fn one_column_vertex_inputs_beside_their_element_link() {
+        let mut texcoord = element("TEXCOORD", 1, 0, 9, 1, 2, 3);
+        texcoord.usage = 0b100;
+        let vertex = |k: u32, row: u32, col: u8| {
+            let mut e = element(VERTEX_NAME, 2 * (4 * 2 + 2) + k, 0, 9, 1, row, 1);
+            e.col = col;
+            e
+        };
+        let ps = vec![
+            element("SV_Position", 0, 3, 9, 4, 0, 4),
+            element("TEXCOORD", 0, 0, 9, 2, 1, 4),
+            texcoord,
+            vertex(0, 2, 3),
+            vertex(1, 4, 0),
+            element(BARY_NAME, 0, 0, 9, 2, 3, 3),
+        ];
+        let gs = build(vs_outputs(), &ps).unwrap();
+        let c = Container::parse(&gs).unwrap();
+        let outs = super::super::signature(c.part(FourCC::OSG1).unwrap().data).unwrap();
+        let packed = outs.iter().find(|o| o.name == VERTEX_NAME && o.index == 2 * (4 * 2 + 2)).unwrap();
+        assert_eq!((packed.row, packed.col, packed.cols), (Some(2), 3, 1));
+        #[cfg(windows)]
+        if let Ok(mut v) = super::super::validator::Validator::load(super::super::validator::Validator::default_path().as_deref()) {
+            v.validate(&mut gs.clone()).unwrap();
+        }
     }
 }

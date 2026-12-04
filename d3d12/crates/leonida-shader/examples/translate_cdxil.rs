@@ -41,12 +41,21 @@ fn main() {
         emit::set_host_max_wave(64);
         emit::set_host_min_wave(64);
         emit::set_emulate_mesh(true);
+        // No SV_Barycentrics and no GetAttributeAtVertex on Polaris.
+        // (`TRANSLATE_BARY=1`: as if it had them, to see what the program reads per vertex.)
+        emit::set_host_barycentrics(std::env::var_os("TRANSLATE_BARY").is_some());
     }
     for path in args {
         let path = std::path::PathBuf::from(path);
         let stem = path.file_stem().unwrap().to_string_lossy().into_owned();
-        let bytes = std::fs::read(&path).unwrap();
-        let c = Container::parse(&bytes).unwrap();
+        let Ok(bytes) = std::fs::read(&path) else {
+            println!("{stem}	ERR	not read");
+            continue;
+        };
+        let Ok(c) = Container::parse(&bytes) else {
+            println!("{stem}	ERR	not a container");
+            continue;
+        };
         let mut head = String::new();
         let mut native_insts = 0usize;
         if let Some(part) = c.part(FourCC::DXIL).or(c.part(FourCC::ACCC)) {

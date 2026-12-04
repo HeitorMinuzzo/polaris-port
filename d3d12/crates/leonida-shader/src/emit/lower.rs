@@ -1990,11 +1990,42 @@ thread_local! {
 /// from on a host without them (semantic index 0 or 1, columns x, y, z: the weights of
 /// vertices 0, 1 and 2).
 pub(crate) const BARY_NAME: &str = "LEONIDA_BARY";
-/// polaris-port: the constant input a pixel program reads vertex `k` (1 or 2) of the element at
-/// its row `r` and column `c` from on a host without barycentrics: semantic index
-/// `2 (4 r + c) + k - 1`, as many columns as the element, wherever there is room. (Vertex 0, the
-/// provoking one, is the element itself, declared constant.)
+/// polaris-port: the constant input a pixel program reads vertex `k` (1 or 2) of its input
+/// register `r`, column `c` from on a host without barycentrics: semantic index
+/// `2 (4 r + c) + k - 1`, wherever there is room ([`place_plain_inputs`]). One column, the
+/// channel the program reads that way: an element of several columns read so has several of
+/// them, packed apart. (Readers take the column the index names, in whichever element of the
+/// pixel program holds it, so an input of several columns from an element's first column reads
+/// as before.) Vertex 0, the provoking one, is the element itself, declared constant.
 pub(crate) const VERTEX_NAME: &str = "LEONIDA_VTX";
+
+/// polaris-port: registers for the inputs of a host without barycentrics ([`BARY_NAME`],
+/// [`VERTEX_NAME`]) that have none yet, once every other input's row and interpolation is known:
+/// the widest first, each in the first room of a row whose elements all have its interpolation
+/// (a row holds one mode) and no system value. Rows the program's own inputs leave half empty
+/// (a constant element of three columns beside a vertex input of one) count as room too: the
+/// pixel programs of characters and vehicles that interpolate a dozen elements by their own
+/// weights need two vertex inputs for each, more than the rows above their own inputs hold.
+pub(crate) fn place_plain_inputs(inputs: &mut [SigElement]) -> Result<(), Why> {
+    let ours = |e: &SigElement| e.kind == 0 && (e.name == BARY_NAME || e.name == VERTEX_NAME);
+    let mut pending: Vec<usize> = (0..inputs.len()).filter(|&i| ours(&inputs[i]) && inputs[i].row.is_none()).collect();
+    pending.sort_by_key(|&i| std::cmp::Reverse(inputs[i].cols));
+    for id in pending {
+        let (cols, interp) = (inputs[id].cols, inputs[id].interp);
+        let place = (0..32u32).find_map(|row| {
+            let here: Vec<&SigElement> = inputs.iter().filter(|e| e.row == Some(row)).collect();
+            if here.iter().any(|e| e.interp != interp || e.kind != 0) {
+                return None;
+            }
+            let taken = here.iter().fold(0u8, |m, e| m | ((1u8 << e.cols) - 1) << e.col);
+            (0..=4 - cols).find(|&c| taken & (((1u8 << cols) - 1) << c) == 0).map(|c| (row, c))
+        });
+        let (row, col) = place.ok_or("no input row left for a host without barycentrics")?;
+        inputs[id].row = Some(row);
+        inputs[id].col = col;
+    }
+    Ok(())
+}
 
 static EMULATE_MESH: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
@@ -2225,13 +2256,14 @@ pub fn mesh_emu_vs_for(layout: &[u8], ps: &[u8]) -> Option<Vec<u8>> {
                 // The pixel program's own element at the row and column the index names, as
                 // the mesh program outputs it.
                 let (place, k) = (e.index / 2, (e.index % 2 + 1) as u8);
-                let own = inputs.iter().find(|i| i.row == Some(place / 4) && u32::from(i.col) == place % 4 && !ours(i))?;
+                let column = (place % 4) as u8;
+                let own = inputs.iter().find(|i| i.row == Some(place / 4) && (i.col..i.col + i.cols).contains(&column) && !ours(i))?;
                 let (prim, m) = mesh(&|m| m.kind == own.kind && m.index == own.index && m.name == own.name)?;
                 if *prim {
                     return None;
                 }
                 out.interp = 1;
-                EmuSource::Corner(k, m.row?, own.col)
+                EmuSource::Corner(k, m.row?, column)
             }
             // What the rasterizer makes, not the vertex shader.
             10 | 12 | 13 | 14 | 15 | 28 | 29 => continue,
@@ -2247,6 +2279,15 @@ pub fn mesh_emu_vs_for(layout: &[u8], ps: &[u8]) -> Option<Vec<u8>> {
         };
         out.row = Some(row);
         plan.push((out, source));
+    }
+    // A row the pixel program holds constant elements in may hold a vertex input beside one of
+    // its own elements ([`place_plain_inputs`]): the row's outputs all carry the constant mode,
+    // as a row holds one.
+    let constant: Vec<u32> = plan.iter().filter(|(e, _)| e.interp == 1).filter_map(|(e, _)| e.row).collect();
+    for (e, _) in &mut plan {
+        if e.row.is_some_and(|r| constant.contains(&r)) {
+            e.interp = 1;
+        }
     }
     if !plan.iter().any(|(e, _)| e.kind == 3) {
         let (_, m) = mesh(&|m| m.kind == 3)?;
@@ -4519,6 +4560,7 @@ impl<'a> Lower<'a> {
             }
             None => None,
         };
+        place_plain_inputs(&mut self.s.inputs).map_err(|why| unsupported(0, why))?;
         Ok(Lowered {
             mesh_emulation,
             wave_size,
@@ -5085,32 +5127,16 @@ impl<'a> Lower<'a> {
         self.load_any_input(id, index + 1)
     }
 
-    /// polaris-port: where an input of a host without barycentrics ([`BARY_NAME`],
-    /// [`VERTEX_NAME`]) of `cols` columns and interpolation `interp` goes: the first room from
-    /// the last row down, past every other input's rows, beside such inputs of the same
-    /// interpolation (a row holds one) where there are columns left.
-    fn plain_place(&self, cols: u8, interp: u8) -> Option<(u32, u8)> {
-        let ours = |e: &SigElement| e.kind == 0 && (e.name == BARY_NAME || e.name == VERTEX_NAME);
-        let floor = self.s.inputs.iter().filter(|e| !ours(e)).filter_map(|e| e.row.map(|r| r + 1)).max().unwrap_or(0);
-        (floor..32).rev().find_map(|row| {
-            let here: Vec<&SigElement> = self.s.inputs.iter().filter(|e| e.row == Some(row)).collect();
-            if here.iter().any(|e| e.interp != interp) {
-                return None;
-            }
-            let taken = here.iter().fold(0u8, |m, e| m | ((1u8 << e.cols) - 1) << e.col);
-            (0..=4 - cols).find(|&c| taken & (((1u8 << cols) - 1) << c) == 0).map(|c| (row, c))
-        })
-    }
-
     /// polaris-port: the input element named `name` with semantic index `index` (made with
     /// `cols` columns, component type `comp` and interpolation `interp` if there is none yet),
-    /// for a host without barycentrics.
+    /// for a host without barycentrics. Its register is given at the end, when every input's
+    /// row and interpolation is known ([`place_plain_inputs`]): the loads name the element,
+    /// not its register.
     fn plain_input(&mut self, name: &str, index: u32, (cols, comp, interp): (u8, u8, u8)) -> Result<usize, Why> {
         if let Some(id) = self.s.inputs.iter().position(|e| e.kind == 0 && e.name == name && e.index == index) {
             return Ok(id);
         }
-        let (row, col) = self.plain_place(cols, interp).ok_or("no input row left for a host without barycentrics")?;
-        self.s.inputs.push(SigElement { name: name.into(), index, kind: 0, comp, interp, row: Some(row), col, cols, usage: 0, half: false });
+        self.s.inputs.push(SigElement { name: name.into(), index, kind: 0, comp, interp, row: None, col: 0, cols, usage: 0, half: false });
         Ok(self.s.inputs.len() - 1)
     }
 
@@ -14239,13 +14265,13 @@ impl<'a> Lower<'a> {
     /// the constant element itself, vertices 1 and 2 the [`VERTEX_NAME`] inputs beside it.
     fn plain_vertex_input(&mut self, id: usize, col: u8, k: u8) -> Result<V, Why> {
         let e = &self.s.inputs[id];
-        let (row, at, cols, comp) = (e.row.ok_or("a vertex of an input without a row")?, e.col, e.cols, e.comp);
+        let (row, at, comp) = (e.row.ok_or("a vertex of an input without a row")?, e.col, e.comp);
         let id = match k {
             0 => id,
-            1 | 2 => self.plain_input(VERTEX_NAME, 2 * (4 * row + u32::from(at)) + u32::from(k) - 1, (cols, comp, 1))?,
+            1 | 2 => self.plain_input(VERTEX_NAME, 2 * (4 * row + u32::from(at + col)) + u32::from(k) - 1, (1, comp, 1))?,
             _ => return Err("a vertex past the third"),
         };
-        let v = match self.load_any_input(id, col) {
+        let v = match self.load_any_input(id, if k == 0 { col } else { 0 }) {
             Val::I32(x) => x,
             _ => return Err("an input"),
         };
@@ -16723,6 +16749,44 @@ mod tests {
     use crate::{io, ir, resource, structure};
 
     const S_ENDPGM: u32 = 0xBF81_0000;
+
+    /// polaris-port: inputs of a host without barycentrics go where there is room once every
+    /// other input is placed: the widest first, beside elements of their own interpolation (the
+    /// free column of a constant element's row), never beside another mode or a system value,
+    /// and an error where nothing is left.
+    #[test]
+    fn plain_inputs_fill_free_columns_of_their_own_mode() {
+        use super::super::container::SigElement;
+        use super::{BARY_NAME, VERTEX_NAME, place_plain_inputs};
+        let e = |name: &str, index: u32, kind: u8, interp: u8, row: Option<u32>, cols: u8| SigElement {
+            name: name.into(),
+            index,
+            kind,
+            comp: 3,
+            interp,
+            row,
+            col: 0,
+            cols,
+            usage: 0,
+            half: false,
+        };
+        let mut inputs = vec![
+            e("SV_Position", 0, 3, 4, Some(0), 3),
+            e("TEXCOORD", 0, 0, 2, Some(1), 3),
+            e("TEXCOORD", 1, 0, 1, Some(2), 3),
+            e(VERTEX_NAME, 20, 0, 1, None, 1),
+            e(VERTEX_NAME, 21, 0, 1, None, 1),
+            e(BARY_NAME, 0, 0, 2, None, 3),
+        ];
+        place_plain_inputs(&mut inputs).unwrap();
+        let at = |i: usize| (inputs[i].row, inputs[i].col);
+        assert_eq!(at(5), (Some(3), 0), "three columns: no row of its mode has three free");
+        assert_eq!(at(3), (Some(2), 3), "beside the constant element");
+        assert_eq!(at(4), (Some(4), 0), "the next room of its mode");
+        let mut full: Vec<SigElement> = (0..32).map(|r| e("TEXCOORD", r, 0, 1, Some(r), 4)).collect();
+        full.push(e(VERTEX_NAME, 0, 0, 1, None, 1));
+        assert!(place_plain_inputs(&mut full).is_err());
+    }
 
     #[test]
     fn shifted_thread_ids_are_uniform_only_when_every_lane_agrees() {

@@ -74,6 +74,12 @@
 # -HeapFirstLane  LEONIDA_HEAP_FIRST_LANE=1 (a test, after larp-amd): pixel programs read a descriptor index that is the
 #                 same in every lane as one value for the wave before using it (AMD's driver then need not loop over
 #                 the lanes; on RDNA 2 it fixed lost devices). Every pixel shader is translated again on the first start.
+# -MeshVsSkip     LEONIDA_MESH_EMU_VS_SKIP=1 (a test): the vertex shader that draws an emulated mesh program reads a
+#                 corner's data only when its triangle is drawn; the culled ones (most of the 128 slots of a small
+#                 group) end at once. Every emulated mesh program's vertex shader is translated again.
+# -MeshIndexed    LEONIDA_MESH_EMU_INDEXED=1 (a test): the emulated mesh programs also write an index buffer, and those
+#                 whose pixel shader needs nothing per triangle are drawn indexed: the vertex shader runs once a vertex
+#                 instead of three times a triangle slot. Every emulated mesh program is translated again.
 # -ShaderWaitMs N LEONIDA_PIPELINE_WAIT_MS (a test; 10000 here, from play-nvidia.ps1): how long a frame waits, over all
 #                 threads, for shaders being made before drawing without them. 8 (larp-amd's): fewer hitches when new
 #                 things come into view, which then show up a moment later. Each shader is waited for once at most.
@@ -139,6 +145,8 @@ param(
     [string]$VehicleLodBias = 'off',
     [ValidateSet('', 'lod', 'cull')][string]$AbDetail = '',
     [switch]$HeapFirstLane,
+    [switch]$MeshVsSkip,
+    [switch]$MeshIndexed,
     [int]$ShaderWaitMs = -1,
     [int]$TrimS = 0,
     [int]$CardWindowsMB = 3072,
@@ -189,6 +197,8 @@ foreach ($lod in @(@('LEONIDA_LOD_SCALE', $LodScale), @('LEONIDA_LOD_METRES', $L
 }
 if ($AbDetail) { $weak.LEONIDA_DETAIL_AB = $AbDetail }
 if ($HeapFirstLane) { $weak.LEONIDA_HEAP_FIRST_LANE = '1' }
+if ($MeshVsSkip) { $weak.LEONIDA_MESH_EMU_VS_SKIP = '1' }
+if ($MeshIndexed) { $weak.LEONIDA_MESH_EMU_INDEXED = '1' }
 if ($ShaderWaitMs -ge 0) { $weak.LEONIDA_PIPELINE_WAIT_MS = "$ShaderWaitMs" }
 if ($TrimS -gt 0) { $weak.LEONIDA_ALLOCATOR_TRIM_S = "$TrimS" }
 if ($CardWindowsMB -gt 0) { $weak.LEONIDA_CARD_WINDOWS_MB = "$CardWindowsMB" }

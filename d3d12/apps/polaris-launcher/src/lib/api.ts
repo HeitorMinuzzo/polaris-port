@@ -6,6 +6,7 @@ export type Wave32 = "off" | "shared" | "pairs"
 export type Skip = "default" | "clouds" | "balanced" | "none"
 export type Patches = "low" | "lowest" | "none"
 export type Preset = "performance" | "balanced" | "quality"
+export type AbDetail = "off" | "lod" | "cull"
 
 export interface Settings {
   game_exe: string
@@ -31,6 +32,11 @@ export interface Settings {
   short_lists: boolean
   measure: boolean
   card_timing: boolean
+  mesh_vs_skip: boolean
+  mesh_indexed: boolean
+  heap_first_lane: boolean
+  short_shader_wait: boolean
+  ab_detail: AbDetail
   keep_console: boolean
 }
 

@@ -1837,7 +1837,7 @@ fn emu_back(set: usize, owed: u8) -> Vec<D3D12_RESOURCE_BARRIER> {
     };
     const UAV: D3D12_RESOURCE_STATES = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
     if owed & EMU_OUT != 0 && let Some((buffer, _, _)) = h.mesh_emu_buffer(set) {
-        back.push(transition(buffer, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, UAV));
+        back.push(transition(buffer, crate::indirect::mesh_emu::out_read_state(), UAV));
     }
     if owed & EMU_CMDS != 0 && let Some((buffer, _, _)) = h.mesh_emu_commands(set) {
         back.push(transition(buffer, D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT, UAV));

@@ -2,7 +2,7 @@ import { Badge } from "@/components/ui/badge"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Switch } from "@/components/ui/switch"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
-import type { Settings, Wave32 } from "@/lib/api"
+import type { AbDetail, Settings, Wave32 } from "@/lib/api"
 
 type Update = (change: Partial<Settings>) => void
 type Flag = "no_emu_draw" | "no_emu_indirect" | "mesh_one_pixel" | "loop_limit" | "in_place" | "short_lists" | "measure" | "card_timing"
@@ -11,6 +11,40 @@ const WAVES: Record<Wave32, string> = {
   shared: "Duas ondas do console numa onda de 64 da placa. É o que traz o mundo de volta.",
   pairs: "Como \"juntas\", mas cada onda fica nas suas 32 lanes, como no console. Ainda dá piscadas brancas.",
   off: "Sem elas, o mundo fica preto debaixo do HUD. Só para teste.",
+}
+
+type Trial = "mesh_vs_skip" | "mesh_indexed" | "heap_first_lane" | "short_shader_wait"
+
+const TRIALS: { key: Trial; title: string; text: string; fresh?: boolean }[] = [
+  {
+    key: "mesh_indexed",
+    title: "Mesh indexado",
+    text: "Desenhos de mesh emulados viram desenhos indexados: o shader de vértice roda uma vez por vértice. Veja se falta ou estica geometria.",
+    fresh: true,
+  },
+  {
+    key: "mesh_vs_skip",
+    title: "Pular triângulos descartados",
+    text: "O shader de vértice dos meshes emulados não lê nada dos triângulos descartados.",
+    fresh: true,
+  },
+  {
+    key: "heap_first_lane",
+    title: "Índice por onda",
+    text: "Pixel shaders leem o índice de textura uma vez por onda (do larp-amd).",
+    fresh: true,
+  },
+  {
+    key: "short_shader_wait",
+    title: "Espera curta de shaders",
+    text: "Cada quadro espera só 8 ms por shaders novos: menos engasgos, coisas aparecem um instante depois.",
+  },
+]
+
+const AB: Record<AbDetail, string> = {
+  off: "Desligado.",
+  lod: "A distância dos modelos troca entre 50 m e 1000 m a cada 20 s, na mesma partida. Fique parado olhando uma rua.",
+  cull: "O corte de objetos pequenos troca entre 1 e 16 a cada 20 s, na mesma partida.",
 }
 
 const FLAGS: { key: Flag; title: string; text: string; slow?: boolean }[] = [
@@ -26,8 +60,53 @@ const FLAGS: { key: Flag; title: string; text: string; slow?: boolean }[] = [
 
 export function TestsPage({ settings: s, update }: { settings: Settings; update: Update }) {
   const on = FLAGS.filter((f) => s[f.key]).length
+  const trying = TRIALS.filter((t) => s[t.key]).length + (s.ab_detail !== "off" ? 1 : 0)
   return (
     <div className="space-y-6">
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            Otimizações em teste {trying > 0 && <Badge>{trying} ligada{trying > 1 ? "s" : ""}</Badge>}
+          </CardTitle>
+          <CardDescription>Ligue uma de cada vez e compare o fps com tudo desligado, parado no mesmo lugar.</CardDescription>
+        </CardHeader>
+        <CardContent className="divide-y divide-border">
+          {TRIALS.map(({ key, title, text, fresh }) => (
+            <label key={key} className="flex cursor-pointer items-center justify-between gap-6 py-3.5 first:pt-0">
+              <div>
+                <div className="flex items-center gap-2 text-sm font-medium">
+                  {title}
+                  {fresh && (
+                    <Badge variant="outline" className="text-[10px] text-warn">
+                      retraduz shaders
+                    </Badge>
+                  )}
+                </div>
+                <p className="mt-0.5 text-xs text-muted-foreground">{text}</p>
+              </div>
+              <Switch checked={s[key]} onCheckedChange={(v) => update({ [key]: v })} />
+            </label>
+          ))}
+          <div className="space-y-3 pt-3.5">
+            <div className="text-sm font-medium">Comparação A/B de detalhe</div>
+            <ToggleGroup type="single" variant="outline" value={s.ab_detail} onValueChange={(v) => v && update({ ab_detail: v as AbDetail })}>
+              {(
+                [
+                  ["off", "Desligada"],
+                  ["lod", "Distância"],
+                  ["cull", "Objetos pequenos"],
+                ] as const
+              ).map(([value, label]) => (
+                <ToggleGroupItem key={value} value={value} className="px-4 data-[state=on]:bg-primary data-[state=on]:text-primary-foreground">
+                  {label}
+                </ToggleGroupItem>
+              ))}
+            </ToggleGroup>
+            <p className="text-xs text-muted-foreground">{AB[s.ab_detail]}</p>
+          </div>
+        </CardContent>
+      </Card>
+
       <Card>
         <CardHeader>
           <CardTitle>Ondas de 32</CardTitle>

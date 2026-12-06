@@ -258,6 +258,12 @@ impl Cache {
     }
 
     /// Whether to record `IASetIndexBuffer(view)`.
+    /// polaris-port: an index buffer was set behind the cache's back (an emulated mesh draw's):
+    /// the title's next one is set again.
+    pub(crate) fn forget_index(&mut self) {
+        self.index = None;
+    }
+
     pub(crate) fn index(&mut self, view: IndexView) -> bool {
         if !self.seen {
             return true;

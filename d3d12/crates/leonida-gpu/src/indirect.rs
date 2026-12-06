@@ -2636,7 +2636,7 @@ float4 main(uint v : SV_VertexID, uint i : SV_InstanceID) : SV_Position {
         (capacity, passes): (u32, u32),
         spent: u32,
         entries: usize,
-    ) -> Option<([u32; 4], Vec<[u32; 3]>, Vec<[u32; 4]>, Vec<u32>)> {
+    ) -> Option<([u32; 4], Vec<[u32; 3]>, Vec<[u32; 4]>, Vec<u32>, Vec<[u32; 5]>)> {
         let mut warp = WarpHarness::new()?;
         let converter = make_from(&warp.device, mesh_emu::SOURCE).expect("the converter must compile on WARP");
         const GROUP_COST: u32 = 96 + 128;
@@ -2683,7 +2683,9 @@ float4 main(uint v : SV_VertexID, uint i : SV_InstanceID) : SV_Position {
         let dispatches = (0..passes).map(|p| std::array::from_fn(|w| word(cmds_ptr, at(p) + w * 4))).collect();
         let drawn = (0..passes).map(|p| std::array::from_fn(|w| word(cmds_ptr, draws + at(p) + w * 4))).collect();
         let table = (0..entries).map(|e| word(table_ptr, TABLE_AT as usize + e * 4)).collect();
-        Some((budget, dispatches, drawn, table))
+        let indexed_at = |p: u32| (mesh_emu::INDEXED + p * mesh_emu::INDEXED_COMMAND) as usize;
+        let indexed = (0..passes).map(|p| std::array::from_fn(|w| word(cmds_ptr, indexed_at(p) + w * 4))).collect();
+        Some((budget, dispatches, drawn, table, indexed))
     }
 
     /// polaris-port: the converter of indirect emulated mesh executions (`mesh_emu`) on WARP.
@@ -2694,9 +2696,11 @@ float4 main(uint v : SV_VertexID, uint i : SV_InstanceID) : SV_Position {
     #[test]
     fn warp_emulated_mesh_records_become_passes_of_commands() {
         let records = [[5, 1, 1], [70_000, 1, 1], [0, 0, 0], [7, 1, 1], [3, 1, 1]];
-        let Some((budget, dispatches, draws, table)) = warp_convert(&records, Some(4), (4, 4), 0, 13) else {
+        let Some((budget, dispatches, draws, table, indexed)) = warp_convert(&records, Some(4), (4, 4), 0, 13) else {
             return;
         };
+        // (and the same groups drawn indexed: 96 indices a group, `LEONIDA_MESH_EMU_INDEXED`)
+        assert_eq!(indexed, [[384, 1, 0, 0, 0], [384, 1, 0, 0, 0], [384, 1, 0, 0, 0], [0, 1, 0, 0, 0]], "the passes' indexed draws");
         // 12 groups charged against the list's budget; the largest record 7, 12 asked, none refused.
         assert_eq!(budget, [12 * (96 + 128), 7, 12, 0], "the list's budget and its diagnostics");
         assert_eq!(dispatches, [[4, 1, 1], [4, 1, 1], [4, 1, 1], [0, 1, 1]], "the passes' dispatches");
@@ -2713,13 +2717,13 @@ float4 main(uint v : SV_VertexID, uint i : SV_InstanceID) : SV_Position {
         let records: Vec<[u32; 3]> = (0..150).map(|i| [i % 3, 1, 1]).collect();
         let expected: Vec<u32> = records.iter().flat_map(|r| 0..r[0]).collect();
         let all = expected.len() as u32;
-        let Some((budget, dispatches, draws, table)) = warp_convert(&records, None, (1000, 1), 0, expected.len()) else {
+        let Some((budget, dispatches, draws, table, _)) = warp_convert(&records, None, (1000, 1), 0, expected.len()) else {
             return;
         };
         assert_eq!(budget, [all * (96 + 128), 2, all, 0]);
         assert_eq!((dispatches, draws), (vec![[all, 1, 1]], vec![[96, all, 0, 0]]));
         assert_eq!(table, expected);
-        let (budget, dispatches, _, table) = warp_convert(&records, None, (100, 1), 0, 101).unwrap();
+        let (budget, dispatches, _, table, _) = warp_convert(&records, None, (100, 1), 0, 101).unwrap();
         assert_eq!(budget[0], all * (96 + 128), "every record charged");
         assert_eq!(dispatches, [[100, 1, 1]]);
         assert_eq!(table[..100], expected[..100]);
@@ -2733,7 +2737,7 @@ float4 main(uint v : SV_VertexID, uint i : SV_InstanceID) : SV_Position {
     fn warp_emulated_mesh_records_past_the_budget_run_empty() {
         const COST: u32 = 96 + 128;
         let spent = (1 << 27) - 5 * COST;
-        let Some((budget, dispatches, _, table)) = warp_convert(&[[3, 1, 1], [2, 1, 1], [4, 1, 1]], None, (64, 1), spent, 6)
+        let Some((budget, dispatches, _, table, _)) = warp_convert(&[[3, 1, 1], [2, 1, 1], [4, 1, 1]], None, (64, 1), spent, 6)
         else {
             return;
         };

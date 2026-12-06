@@ -1777,6 +1777,48 @@ pub(super) fn wave_declared(wave: u32, group: u32) -> bool {
     !(wave == 32 && (group <= 32 || wave32_shared() || wave32_pairs()) && host_min_wave() > 32)
 }
 
+/// polaris-port, a test (`LEONIDA_MESH_EMU_VS_SKIP=1`; off by default): an emulated mesh program's vertex
+/// shader ([`emu_vs`]) reads a corner's outputs only when its primitive is drawn. Every group's draw is
+/// `3 * max_primitives` corners whatever its own count, and the slots past it (and the primitives the program
+/// culls) are culled: without the switch each of those corners reads all its rows anyway, then is discarded.
+pub(crate) fn mesh_emu_vs_skip() -> bool {
+    #[cfg(test)]
+    if let Some(on) = TEST_MESH_EMU_VS_SKIP.get() {
+        return on;
+    }
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("LEONIDA_MESH_EMU_VS_SKIP").is_some_and(|v| v == "1"))
+}
+
+#[cfg(test)]
+thread_local! {
+    /// A test's choice for [`mesh_emu_vs_skip`], for its thread only.
+    pub(super) static TEST_MESH_EMU_VS_SKIP: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+}
+
+/// polaris-port, a test (`LEONIDA_MESH_EMU_INDEXED=1`; off by default): an emulated mesh program's compute form
+/// also writes each primitive's three vertex numbers as an index buffer (`slot * max_vertices + vertex`, all three
+/// the slot's vertex 0 for a culled primitive, so the triangle has no area), after the slots: group slot `s`'s
+/// `3 * max_primitives` indices from byte `end * group_bytes + s * 12 * max_primitives` (`end` the third control
+/// constant). Where the pixel program needs nothing per primitive or per corner, the host then draws indexed with
+/// [`mesh_emu_vs_indexed`]: the vertex shader runs once a vertex (the post-transform cache reuses it between the
+/// triangles that share it) instead of once a corner of every primitive slot. The host reads the same switch
+/// ([`mesh_emu_indexed`]): a group then takes `12 * max_primitives` more bytes of the output buffer.
+pub fn mesh_emu_indexed() -> bool {
+    #[cfg(test)]
+    if let Some(on) = TEST_MESH_EMU_INDEXED.get() {
+        return on;
+    }
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("LEONIDA_MESH_EMU_INDEXED").is_some_and(|v| v == "1"))
+}
+
+#[cfg(test)]
+thread_local! {
+    /// A test's choice for [`mesh_emu_indexed`], for its thread only.
+    pub(super) static TEST_MESH_EMU_INDEXED: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+}
+
 /// polaris-port, a test (`LEONIDA_HEAP_FIRST_LANE=1`; off by default), after larp-amd's `heap_first_lane`
 /// (iceboerg00/larp-amd, GPL-3.0): in a pixel program, a descriptor heap index without the non-uniform mark is
 /// read as one value for the wave (`WaveReadLaneFirst`) before its handle is made
@@ -2111,6 +2153,9 @@ struct MeshEmu {
     /// The byte this group's slot starts at, and whether the slot is inside the buffer.
     base: V,
     in_bounds: V,
+    /// With [`mesh_emu_indexed`]: the byte this group's indices start at, and its vertex 0's
+    /// number (`slot * max_vertices`).
+    indices: Option<(V, V)>,
 }
 
 /// polaris-port: an emulated mesh program's place in the output buffer and its outputs, kept
@@ -2338,6 +2383,83 @@ pub fn mesh_emu_vs_for(layout: &[u8], ps: &[u8]) -> Option<Vec<u8>> {
     Some(emu_vs(&layout, plan))
 }
 
+/// polaris-port (`LEONIDA_MESH_EMU_INDEXED`, [`mesh_emu_indexed`]): the vertex shader of an emulated mesh
+/// program drawn indexed: vertex id `slot * max_vertices + vertex` (the index the compute form wrote), its
+/// outputs read from that vertex's rows, as the mesh program wrote them. `layout` is
+/// [`super::MeshEmulation::layout`]. `None` for a mesh program with per-primitive outputs (a vertex here does
+/// not know its primitive); a pixel program that needs its own vertex shader ([`needs_own_mesh_vs`]) is not
+/// drawn so either.
+pub fn mesh_emu_vs_indexed(layout: &[u8]) -> Option<Vec<u8>> {
+    let layout = EmuLayout::from_bytes(layout)?;
+    if layout.elements.iter().any(|(prim, _)| *prim) {
+        return None;
+    }
+    let mut plan: Vec<SigElement> = layout.elements.iter().map(|(_, e)| e.clone()).collect();
+    plan.sort_by_key(|e| (e.row, e.col));
+    plan.iter().any(|e| e.kind == 3).then(|| emu_vs_indexed(&layout, plan))
+}
+
+/// The vertex shader of [`mesh_emu_vs_indexed`]: output n is the nth element of `plan`, read
+/// from its own row and columns of the vertex. A vertex of a slot past the buffer reads slot 0's
+/// (only a culled primitive, of no area, names one).
+fn emu_vs_indexed(emu: &EmuLayout, plan: Vec<SigElement>) -> Vec<u8> {
+    let mut s = Shader::new(false);
+    s.inputs = vec![SigElement {
+        name: "SV_VertexID".into(),
+        index: 0,
+        kind: 1,
+        comp: 5,
+        interp: 0,
+        row: Some(0),
+        col: 0,
+        cols: 1,
+        usage: 1,
+        half: false,
+    }];
+    let mut reads = Vec::new();
+    for mut el in plan {
+        reads.push((s.outputs.len(), el.cols, el.kind, el.comp, el.row.expect("kept"), el.col));
+        el.usage = (1 << el.cols) - 1;
+        s.outputs.push(el);
+    }
+    let (cb, srv) = (s.mesh_emu_handle(0), s.mesh_emu_handle(2));
+    let b = s.entry;
+    let (iu, z, c0) = (s.m.undef(s.t.i32), s.m.i32(0), s.m.i8(0));
+    let id = s.op(b, "loadInput.i32", Attr::ReadNone, s.t.i32, 4, &[z, z, c0, iu]);
+    let ctrl = s.op(b, "cbufferLoadLegacy.i32", Attr::ReadOnly, s.t.cbuf_ret, 59, &[cb, z]);
+    let capacity = s.m.extract(b, ctrl, 2);
+    let mv = s.m.i32(emu.max_vertices.max(1));
+    let slot = s.m.bin(b, Bin::UDiv, id, mv);
+    let vertex = s.m.bin(b, Bin::URem, id, mv);
+    let inside = s.m.cmp(b, pred::IULT, slot, capacity);
+    let slot = s.m.select(b, inside, slot, z);
+    let bytes = s.m.i32(emu.group_bytes);
+    let base = s.m.bin(b, Bin::Mul, slot, bytes);
+    let size = s.m.i32(emu.vertex_dwords * 4);
+    let off = s.m.bin(b, Bin::Mul, vertex, size);
+    let region = s.m.i32(emu.verts_at);
+    let off = s.m.bin(b, Bin::Add, off, region);
+    let vertex_at = s.m.bin(b, Bin::Add, base, off);
+    let (mask, align) = (s.m.i8(1), s.m.i32(4));
+    for (out, cols, kind, comp, row, col) in reads {
+        for c in 0..cols {
+            let byte = s.m.i32((row * 4 + u32::from(col + c)) * 4);
+            let at = s.m.bin(b, Bin::Add, vertex_at, byte);
+            let r = s.op(b, "rawBufferLoad.f32", Attr::ReadOnly, s.t.res_ret, 139, &[srv, at, iu, mask, align]);
+            let f = s.m.extract(b, r, 0);
+            let (suffix, value) = if kind == 3 || comp == 9 {
+                (".f32", f)
+            } else {
+                (".i32", s.m.cast(b, Cast::Bitcast, f, s.t.i32))
+            };
+            let args = [s.m.i32(out as u32), z, s.m.i8(c), value];
+            s.op(b, &format!("storeOutput{suffix}"), Attr::NoUnwind, s.t.void, 5, &args);
+        }
+    }
+    s.m.terminate(b, Term::Ret);
+    s.finish()
+}
+
 /// polaris-port: whether the pixel program `ps` (translated DXIL) reads inputs that only a vertex
 /// shader made for it writes ([`BARY_NAME`], [`VERTEX_NAME`]): an emulated mesh program then
 /// draws with [`mesh_emu_vs_for`].
@@ -2402,6 +2524,32 @@ fn emu_vs(emu: &EmuLayout, plan: Vec<(SigElement, EmuSource)>) -> Vec<u8> {
     let t = s.m.bool(true);
     let outside = s.m.bin(b, Bin::Xor, inside, t);
     let culled = s.m.bin(b, Bin::Or, culled, outside);
+    // polaris-port (`LEONIDA_MESH_EMU_VS_SKIP`): a culled corner reads nothing more: it writes a position of NaN
+    // and zeros, in a block of its own, and the reads below are made in another.
+    let b = if mesh_emu_vs_skip() {
+        let (dead, live) = (s.m.new_block(), s.m.new_block());
+        s.m.terminate(b, Term::CondBr(culled, dead, live));
+        let (nan, zero) = (s.m.f32(0x7FC0_0000), s.m.i32(0));
+        for &(id, cols, kind, comp, _) in &reads {
+            for c in 0..cols {
+                let (suffix, value) = match (kind, comp) {
+                    (3, _) => (".f32", nan),
+                    (_, 9) => (".f32", s.m.f32(0)),
+                    _ => (".i32", zero),
+                };
+                let args = [s.m.i32(id as u32), z, s.m.i8(c), value];
+                s.op(dead, &format!("storeOutput{suffix}"), Attr::NoUnwind, s.t.void, 5, &args);
+            }
+        }
+        s.m.terminate(dead, Term::Ret);
+        live
+    } else {
+        b
+    };
+    let load = |s: &mut Shader, at: V| {
+        let r = s.op(b, "rawBufferLoad.f32", Attr::ReadOnly, s.t.res_ret, 139, &[srv, at, iu, mask, align]);
+        s.m.extract(b, r, 0)
+    };
     let k10 = s.m.i32(10);
     let (nine, last) = (s.m.i32(0x1FF), s.m.i32(emu.max_vertices.saturating_sub(1)));
     // The vertex at a corner of the primitive (the compute form culls a primitive with a corner
@@ -7664,6 +7812,15 @@ impl<'a> Lower<'a> {
         let in_bounds = self.s.m.cmp(e, pred::IULT, slot, capacity);
         let bytes = self.s.m.i32(group_bytes);
         let base = self.s.m.bin(e, Bin::Mul, slot, bytes);
+        // (`LEONIDA_MESH_EMU_INDEXED`: the index region after the slots, `end * group_bytes`)
+        let indices = mesh_emu_indexed().then(|| {
+            let region = self.s.m.bin(e, Bin::Mul, capacity, bytes);
+            let per_group = self.s.m.i32(12 * max_primitives);
+            let own = self.s.m.bin(e, Bin::Mul, slot, per_group);
+            let at = self.s.m.bin(e, Bin::Add, region, own);
+            let mv = self.s.m.i32(max_vertices);
+            (at, self.s.m.bin(e, Bin::Mul, slot, mv))
+        });
         self.emu = Some(MeshEmu {
             max_vertices,
             max_primitives,
@@ -7676,7 +7833,34 @@ impl<'a> Lower<'a> {
             title_group,
             base,
             in_bounds,
+            indices,
         });
+    }
+
+    /// polaris-port (`LEONIDA_MESH_EMU_INDEXED`): stores primitive `prim`'s three indices
+    /// (`corners`, numbers of the slot's vertices; `None`: culled, all three the slot's vertex 0).
+    fn mesh_emu_store_indices(&mut self, prim: V, corners: Option<([V; 3], V)>) {
+        let Some((at, first)) = self.emu.as_ref().and_then(|e| e.indices) else {
+            return;
+        };
+        let out = self.emu.as_ref().expect("emulated").out;
+        let c = self.cur;
+        let k12 = self.s.m.i32(12);
+        let own = self.s.m.bin(c, Bin::Mul, prim, k12);
+        let own = self.s.m.bin(c, Bin::Add, at, own);
+        let (iu, mask, align, void) = (self.s.m.undef(self.s.t.i32), self.s.m.i8(1), self.s.m.i32(4), self.s.t.void);
+        for k in 0..3 {
+            let value = match corners {
+                Some((vertices, culled)) => {
+                    let v = self.s.m.bin(c, Bin::Add, first, vertices[k]);
+                    self.s.m.select(c, culled, first, v)
+                }
+                None => first,
+            };
+            let off = self.s.m.i32(4 * k as u32);
+            let addr = self.s.m.bin(c, Bin::Add, own, off);
+            self.s.op(c, "rawBufferStore.i32", Attr::NoUnwind, void, 140, &[out, addr, iu, value, iu, iu, iu, mask, align]);
+        }
     }
 
     /// polaris-port: every primitive slot of the group starts culled (bit 31), as
@@ -7705,6 +7889,7 @@ impl<'a> Lower<'a> {
             };
             let at = self.begin_guarded(Some(guard));
             self.mesh_emu_store(0, index, 0, cull);
+            self.mesh_emu_store_indices(index, None);
             self.end_guarded(at, &[]);
         }
     }
@@ -16252,6 +16437,7 @@ impl<'a> Lower<'a> {
             let cull = self.s.m.i32(0x8000_0000);
             let packed = self.s.m.select(c, culled, cull, x);
             self.mesh_emu_store(0, flat, 0, packed);
+            self.mesh_emu_store_indices(flat, Some((indices, culled)));
             self.end_guarded(at, &[]);
             return Ok(());
         }
@@ -18119,5 +18305,52 @@ mod tests {
             panic!("expected lowered instruction values");
         };
         assert_eq!(i4, i8 + 2, "offset 4 must emit the 2-instruction sanity clamp");
+    }
+
+    /// polaris-port: an emulated mesh program's vertex shader with `LEONIDA_MESH_EMU_VS_SKIP` differs (a block
+    /// for culled corners) and passes dxil.dll, where there is one, both ways.
+    #[test]
+    fn emulated_mesh_vs_skips_culled_corners_when_asked() {
+        use super::{EmuLayout, EmuSource, SigElement, TEST_MESH_EMU_VS_SKIP, emu_vs};
+        let el = |name: &str, kind: u8, row: u32, cols: u8| SigElement {
+            name: name.into(),
+            index: 0,
+            kind,
+            comp: 9,
+            interp: 2,
+            row: Some(row),
+            col: 0,
+            cols,
+            usage: 0,
+            half: false,
+        };
+        let layout = EmuLayout {
+            max_vertices: 64,
+            max_primitives: 126,
+            vertex_dwords: 8,
+            prim_dwords: 0,
+            verts_at: 4 * 126,
+            prims_at: 4 * 126 + 4 * 64 * 8,
+            group_bytes: 4 * 126 + 4 * 64 * 8,
+            elements: vec![(false, el("SV_Position", 3, 0, 4)), (false, el("TEXCOORD", 0, 1, 2))],
+        };
+        let plan = || vec![(el("SV_Position", 3, 0, 4), EmuSource::Vertex(0, 0)), (el("TEXCOORD", 0, 1, 2), EmuSource::Vertex(1, 0))];
+        let made = |skip: bool| {
+            let was = TEST_MESH_EMU_VS_SKIP.replace(Some(skip));
+            let vs = emu_vs(&layout, plan());
+            TEST_MESH_EMU_VS_SKIP.set(was);
+            vs
+        };
+        let (plain, skipping) = (made(false), made(true));
+        assert_ne!(plain, skipping);
+        #[cfg(windows)]
+        match super::super::validator::Validator::load(super::super::validator::Validator::default_path().as_deref()).ok() {
+            Some(mut v) => {
+                for (what, dxil) in [("plain", plain), ("skipping", skipping)] {
+                    v.validate(&mut dxil.clone()).unwrap_or_else(|e| panic!("{what}: {e}"));
+                }
+            }
+            None => eprintln!("no dxil.dll: emitted, not validated"),
+        }
     }
 }

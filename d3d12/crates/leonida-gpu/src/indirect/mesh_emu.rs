@@ -22,7 +22,9 @@
 //! (`indirect::tests::card_emulated_mesh_costs`, 2026-12-03). A frame has some 3,000 of them.
 //!
 //! The commands buffer ([`COMMANDS_BYTES`]): each pass's dispatch from byte 0, [`COMMAND`] bytes
-//! apart, then from [`DRAWS`] each pass's draw. It rests in the unordered access state.
+//! apart, then from [`DRAWS`] each pass's draw, then from [`INDEXED`] each pass's indexed draw
+//! ([`INDEXED_COMMAND`] bytes apart: `3 * max_primitives` indices a group, for
+//! `LEONIDA_MESH_EMU_INDEXED`, [`indexed`]). It rests in the unordered access state.
 //!
 //! Each record charges the list's budget as the clamp's records do (`crate::indirect`'s
 //! `budget`, 2^27 a list): its groups times the threads and vertices a group costs, whole or not
@@ -47,8 +49,12 @@ pub(crate) const MOST_PASSES: u32 = 16;
 pub(crate) const COMMAND: u32 = 16;
 /// Where the draws begin in the commands buffer.
 pub(crate) const DRAWS: u32 = MOST_PASSES * COMMAND;
+/// Where the indexed draws begin in the commands buffer.
+pub(crate) const INDEXED: u32 = 2 * DRAWS;
+/// The bytes of a pass's indexed draw (5 dwords).
+pub(crate) const INDEXED_COMMAND: u32 = 20;
 /// The commands buffer's bytes.
-pub(crate) const COMMANDS_BYTES: u64 = 2 * DRAWS as u64;
+pub(crate) const COMMANDS_BYTES: u64 = (INDEXED + MOST_PASSES * INDEXED_COMMAND) as u64;
 /// The executions a run records phase by phase at most ([`runs_on`]): each has its commands at
 /// its place in the commands buffer, which holds that many.
 pub(crate) const RUN_MOST: usize = 32;
@@ -81,6 +87,7 @@ RWByteAddressBuffer budget : register(u1);
 // The output buffer: the table from table_at.
 RWByteAddressBuffer table : register(u2);
 static const uint DRAWS = 256;
+static const uint INDEXED = 512;
 static const uint BUDGET = 1u << 27;
 static const uint LANES = 64;
 groupshared uint sums[LANES];
@@ -173,6 +180,9 @@ void main(uint lane : SV_GroupIndex) {
             uint k = total > lo ? min(total - lo, capacity) : 0;
             cmds.Store3(p * 16, uint3(k, 1, 1));
             cmds.Store4(DRAWS + p * 16, uint4(vertices, k, 0, 0));
+            // The same groups drawn indexed: their indices one after another.
+            cmds.Store4(INDEXED + p * 20, uint4(vertices * k, 1, 0, 0));
+            cmds.Store(INDEXED + p * 20 + 16, 0);
         }
         budget.InterlockedMax(4, largest, was);
         budget.InterlockedAdd(8, asked, was);
@@ -234,6 +244,57 @@ pub(crate) fn signatures_for(device: &ID3D12Device) -> windows::core::Result<(ID
     Ok((make(D3D12_INDIRECT_ARGUMENT_TYPE_DISPATCH)?, make(D3D12_INDIRECT_ARGUMENT_TYPE_DRAW)?))
 }
 
+/// The command signature of a pass's indexed draw ([`INDEXED_COMMAND`] bytes apart), made once for
+/// the host as [`signatures`] are.
+pub(crate) fn indexed_signature() -> Option<&'static ID3D12CommandSignature> {
+    static MADE: std::sync::OnceLock<Option<ID3D12CommandSignature>> = std::sync::OnceLock::new();
+    MADE.get_or_init(|| {
+        let made = crate::host::host().ok_or_else(windows::core::Error::empty).and_then(|h| indexed_signature_for(&h.device));
+        made.map_err(|e| tracing::warn!(error = %e, "no command signature for indexed emulated mesh draws: they draw as before"))
+            .ok()
+    })
+    .as_ref()
+}
+
+/// [`indexed_signature`] on `device`.
+pub(crate) fn indexed_signature_for(device: &ID3D12Device) -> windows::core::Result<ID3D12CommandSignature> {
+    let arg = D3D12_INDIRECT_ARGUMENT_DESC { Type: D3D12_INDIRECT_ARGUMENT_TYPE_DRAW_INDEXED, ..Default::default() };
+    let mut made: Option<ID3D12CommandSignature> = None;
+    // SAFETY: the description points at a live argument; no root signature is named.
+    unsafe {
+        device.CreateCommandSignature(
+            &D3D12_COMMAND_SIGNATURE_DESC { ByteStride: INDEXED_COMMAND, NumArgumentDescs: 1, pArgumentDescs: &arg, NodeMask: 0 },
+            None,
+            &mut made,
+        )?;
+    }
+    made.ok_or_else(windows::core::Error::empty)
+}
+
+/// polaris-port (`LEONIDA_MESH_EMU_INDEXED=1`, `leonida_shader::emit::mesh_emu_indexed`): the compute forms
+/// write each primitive's indices after the slots, and a pipeline whose pixel program needs nothing per
+/// primitive or corner draws indexed (`crate::pipeline::host::Emulated::indexed`). A group then takes
+/// [`footprint`] bytes; runs are not recorded phase by phase ([`runs_on`]'s slices have no room for indices).
+pub(crate) fn indexed() -> bool {
+    leonida_shader::emit::mesh_emu_indexed()
+}
+
+/// The bytes a group of `group_bytes` (`max_primitives` at most) takes of the output buffer: its
+/// slot, and with [`indexed`] its `3 * max_primitives` indices.
+pub(crate) fn footprint(group_bytes: u32, max_primitives: u32) -> u32 {
+    group_bytes + if indexed() { 12 * max_primitives } else { 0 }
+}
+
+/// The output buffer's state while the draws read it: a shader resource, and with [`indexed`] an
+/// index buffer as well.
+pub(crate) fn out_read_state() -> D3D12_RESOURCE_STATES {
+    if indexed() {
+        D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_INDEX_BUFFER
+    } else {
+        D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE
+    }
+}
+
 /// Since the last frame-rate line: indirect executions of emulated mesh pipelines, and those
 /// that went without a wait for every shader write of their own ([`waits_left_out`]).
 pub(crate) static EXECUTIONS: [std::sync::atomic::AtomicU64; 2] = [const { std::sync::atomic::AtomicU64::new(0) }; 2];
@@ -273,7 +334,7 @@ pub(crate) fn turns() -> bool {
 /// frame against 188, run 2026-12-03 15:26): the waits were not what these executions cost.
 pub(crate) fn runs_on() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var_os("LEONIDA_MESH_EMU_RUNS").is_some_and(|v| v == "1") && most_passes() == 1)
+    *ON.get_or_init(|| std::env::var_os("LEONIDA_MESH_EMU_RUNS").is_some_and(|v| v == "1") && most_passes() == 1 && !indexed())
 }
 
 /// One execution's slice of the output buffer in a run ([`slices`]): its first slot (in its own

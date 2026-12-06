@@ -5420,7 +5420,7 @@ impl State {
             let ran = self.emulated_pass(
                 list,
                 emu,
-                mode,
+                (mode, capacity),
                 set,
                 |l, gpu| {
                     let ctrl = [done, 0, capacity, 0];
@@ -5437,7 +5437,11 @@ impl State {
                     // SAFETY: an open list with the graphics form bound.
                     unsafe {
                         l.SetGraphicsRoot32BitConstants(emu.vs_ctrl(), 4, ctrl.as_ptr().cast(), 0);
-                        l.DrawInstanced(3 * emu.max_primitives, n, 0, 0);
+                        if emu.indexed {
+                            l.DrawIndexedInstanced(3 * emu.max_primitives * n, 1, 0, 0, 0);
+                        } else {
+                            l.DrawInstanced(3 * emu.max_primitives, n, 0, 0);
+                        }
                     }
                 },
             );
@@ -5483,7 +5487,7 @@ impl State {
         let Some((out, gpu, size)) = crate::host::host().and_then(|h| h.mesh_emu_buffer(set)) else {
             return false;
         };
-        let Some((capacity, table_at)) = mesh_emu::layout(*size, emu.group_bytes) else {
+        let Some((capacity, table_at)) = mesh_emu::layout(*size, emu.footprint()) else {
             once!("an emulated mesh program's group needs more than its buffer (LEONIDA_MESH_EMU_MB): dropped");
             return false;
         };
@@ -5500,6 +5504,15 @@ impl State {
             return false;
         }
         let passes = mesh_emu::passes(max, capacity);
+        // (`LEONIDA_MESH_EMU_INDEXED`: the pipeline was made indexed only with its signature)
+        let indexed_signature = if emu.indexed {
+            let Some(signature) = mesh_emu::indexed_signature() else {
+                return false;
+            };
+            Some(signature)
+        } else {
+            None
+        };
         #[cfg(feature = "diagnostics")]
         list.note_op(|| self.op_text(format!("indirect mesh max {max} emulated, {passes} passes"), false));
         let l = &list.list;
@@ -5550,7 +5563,7 @@ impl State {
             ran = self.emulated_pass(
                 list,
                 emu,
-                mode,
+                (mode, capacity),
                 set,
                 // SAFETY (both): an open list with the form bound; the commands buffer is readable
                 // as arguments and lives as long as the host, as does the output buffer.
@@ -5563,7 +5576,13 @@ impl State {
                 |l| unsafe {
                     let ctrl = [0, 0, capacity, 0];
                     l.SetGraphicsRoot32BitConstants(emu.vs_ctrl(), 4, ctrl.as_ptr().cast(), 0);
-                    l.ExecuteIndirect(draw_signature, 1, cmds, u64::from(mesh_emu::DRAWS) + at, None, 0);
+                    match indexed_signature {
+                        Some(signature) => {
+                            let at = u64::from(mesh_emu::INDEXED + pass * mesh_emu::INDEXED_COMMAND);
+                            l.ExecuteIndirect(signature, 1, cmds, at, None, 0);
+                        }
+                        None => l.ExecuteIndirect(draw_signature, 1, cmds, u64::from(mesh_emu::DRAWS) + at, None, 0),
+                    }
                 },
             );
             if !ran {
@@ -5595,14 +5614,14 @@ impl State {
         &mut self,
         list: &HostList,
         emu: &crate::pipeline::host::Emulated,
-        mode: u8,
+        (mode, capacity): (u8, u32),
         set: usize,
         compute: impl FnOnce(&ID3D12GraphicsCommandList, u64),
         draw: impl FnOnce(&ID3D12GraphicsCommandList),
     ) -> bool {
         use crate::host::{EMU_CMDS, EMU_OUT};
         const UAV: D3D12_RESOURCE_STATES = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
-        const READ: D3D12_RESOURCE_STATES = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
+        let read = crate::indirect::mesh_emu::out_read_state();
         let Some((buffer, gpu, _)) = crate::host::host().and_then(|h| h.mesh_emu_buffer(set)) else {
             return false;
         };
@@ -5613,12 +5632,12 @@ impl State {
         // (An earlier pass of the same execution left it readable.)
         list.emu_pay(set, EMU_OUT);
         compute(l, *gpu);
-        let mut barriers = vec![crate::host::transition(buffer, UAV, READ)];
+        let mut barriers = vec![crate::host::transition(buffer, UAV, read)];
         barriers.extend(list.emu_owed(1 - set, EMU_OUT | EMU_CMDS));
         // SAFETY: an open list; the buffers live as long as the host.
         unsafe { l.ResourceBarrier(&barriers) };
         list.emu_owe(set, EMU_OUT);
-        self.emu_draw(list, emu, mode, *gpu, draw)
+        self.emu_draw(list, emu, (mode, capacity), *gpu, draw)
     }
 
     /// The compute form of an emulated mesh program bound with the draw's root arguments (the
@@ -5640,7 +5659,7 @@ impl State {
         &mut self,
         list: &HostList,
         emu: &crate::pipeline::host::Emulated,
-        mode: u8,
+        (mode, capacity): (u8, u32),
         gpu: u64,
         draw: impl FnOnce(&ID3D12GraphicsCommandList),
     ) -> bool {
@@ -5653,6 +5672,14 @@ impl State {
         unsafe {
             l.SetGraphicsRootShaderResourceView(emu.vs_srv, gpu);
             l.IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY(4));
+            // polaris-port (`LEONIDA_MESH_EMU_INDEXED`): the indices after the pass's slots; the
+            // cache forgets the title's index buffer, set again before its next indexed draw.
+            if emu.indexed {
+                l.IASetIndexBuffer(Some(&emu.index_view(gpu, capacity)));
+            }
+        }
+        if emu.indexed {
+            self.cache.forget_index();
         }
         if emulated_draw_on() {
             draw(l);
@@ -5705,6 +5732,10 @@ impl State {
         const UAV: D3D12_RESOURCE_STATES = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
         const ARGS: D3D12_RESOURCE_STATES = D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT;
         const READ: D3D12_RESOURCE_STATES = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
+        // (no room for indices in the slices: `mesh_emu::runs_on` is off with them)
+        if mesh_emu::indexed() {
+            return false;
+        }
         // Each execution's bound form, as its draw finds it.
         let mut forms = Vec::with_capacity(run.len());
         for held in run {
@@ -5800,7 +5831,7 @@ impl State {
             self.take_held(held);
             let ctrl = slice.draw_ctrl();
             let drew = computed[i]
-                && self.emu_draw(list, emu, held.mode, *gpu, |l| {
+                && self.emu_draw(list, emu, (held.mode, slice.capacity), *gpu, |l| {
                     // SAFETY: an open list with the graphics form bound; the commands are
                     // readable as arguments.
                     unsafe {
@@ -7511,7 +7542,7 @@ fn emulated_indirect_on() -> bool {
 /// buffer or not one group fits.
 fn emulated_buffer(emu: &crate::pipeline::host::Emulated) -> Option<u32> {
     let (_, _, size) = crate::host::host()?.mesh_emu_buffer(0)?;
-    let capacity = u32::try_from(size / u64::from(emu.group_bytes.max(1))).unwrap_or(u32::MAX).min(65_535);
+    let capacity = u32::try_from(size / u64::from(emu.footprint().max(1))).unwrap_or(u32::MAX).min(65_535);
     if capacity == 0 {
         once!("an emulated mesh program's group needs more than its buffer (LEONIDA_MESH_EMU_MB): dropped");
         return None;

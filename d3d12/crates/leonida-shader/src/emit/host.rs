@@ -740,6 +740,8 @@ pub struct EmuDraw<'a> {
     pub mesh: &'a super::MeshEmulation,
     pub groups: u32,
     pub chunk: u32,
+    /// [`EmuPipelines::indexed`]: the compute form wrote indices after the slots, drawn indexed.
+    pub indexed: bool,
 }
 
 /// polaris-port: the pipelines of an emulated mesh program and a pixel shader
@@ -754,6 +756,8 @@ pub struct EmuPipelines {
     pub pso: ID3D12PipelineState,
     pub vs_srv: u32,
     pub vs_ctrl: u32,
+    /// Drawn indexed ([`super::mesh_emu_vs_indexed`], `LEONIDA_MESH_EMU_INDEXED`).
+    pub indexed: bool,
 }
 
 #[cfg(test)]
@@ -803,8 +807,11 @@ impl Host {
         let own = super::needs_own_mesh_vs(&ps.dxil)
             .then(|| super::mesh_emu_vs_for(&mesh.layout, &ps.dxil).ok_or("no vertex shader for this pixel program"))
             .transpose()?;
-        let pso = self.pipeline_with(&root, own.as_deref().unwrap_or(&mesh.vs), &ps.dxil)?;
-        Ok(EmuPipelines { cs_root, cs, cs_ctrl, cs_uav: cs_ctrl + 1, root, pso, vs_srv, vs_ctrl: vs_srv + 1 })
+        let indexed = own.is_none().then(|| super::mesh_emu_indexed().then(|| super::mesh_emu_vs_indexed(&mesh.layout)).flatten()).flatten();
+        let vs = own.as_deref().or(indexed.as_deref()).unwrap_or(&mesh.vs);
+        let pso = self.pipeline_with(&root, vs, &ps.dxil)?;
+        let indexed = indexed.is_some();
+        Ok(EmuPipelines { cs_root, cs, cs_ctrl, cs_uav: cs_ctrl + 1, root, pso, vs_srv, vs_ctrl: vs_srv + 1, indexed })
     }
 
     /// Draws one triangle into an RGBA32F target and returns its texels.
@@ -1063,7 +1070,8 @@ impl Host {
             }
             if let Some(e) = emu {
                 let chunk = e.chunk.max(1);
-                let bytes = u64::from(chunk) * u64::from(e.mesh.group_bytes);
+                let indices = if super::mesh_emu_indexed() { 12 * e.mesh.max_primitives } else { 0 };
+                let bytes = u64::from(chunk) * u64::from(e.mesh.group_bytes + indices);
                 let buffer = make(
                     D3D12_HEAP_TYPE_DEFAULT,
                     &D3D12_RESOURCE_DESC {
@@ -1089,21 +1097,28 @@ impl Host {
                     list.SetComputeRoot32BitConstants(e.cs_ctrl, 4, ctrl.as_ptr().cast(), 0);
                     list.SetComputeRootUnorderedAccessView(e.cs_uav, at);
                     list.Dispatch(n, 1, 1);
-                    list.ResourceBarrier(&[transition(
-                        &buffer,
-                        D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
-                        D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,
-                    )]);
+                    let read = if e.indexed {
+                        D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_INDEX_BUFFER
+                    } else {
+                        D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE
+                    };
+                    list.ResourceBarrier(&[transition(&buffer, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, read)]);
                     list.SetPipelineState(pso);
                     let ctrl = [0, 0, chunk, 0];
                     list.SetGraphicsRoot32BitConstants(e.vs_ctrl, 4, ctrl.as_ptr().cast(), 0);
                     list.SetGraphicsRootShaderResourceView(e.vs_srv, at);
-                    list.DrawInstanced(3 * e.mesh.max_primitives, n, 0, 0);
-                    list.ResourceBarrier(&[transition(
-                        &buffer,
-                        D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,
-                        D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
-                    )]);
+                    if e.indexed {
+                        let per_group = 12 * e.mesh.max_primitives;
+                        list.IASetIndexBuffer(Some(&D3D12_INDEX_BUFFER_VIEW {
+                            BufferLocation: at + u64::from(chunk) * u64::from(e.mesh.group_bytes),
+                            SizeInBytes: chunk * per_group,
+                            Format: DXGI_FORMAT_R32_UINT,
+                        }));
+                        list.DrawIndexedInstanced(3 * e.mesh.max_primitives * n, 1, 0, 0, 0);
+                    } else {
+                        list.DrawInstanced(3 * e.mesh.max_primitives, n, 0, 0);
+                    }
+                    list.ResourceBarrier(&[transition(&buffer, read, D3D12_RESOURCE_STATE_UNORDERED_ACCESS)]);
                     done += n;
                 }
                 keep.push(buffer);

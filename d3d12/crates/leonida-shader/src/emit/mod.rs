@@ -136,7 +136,7 @@ use crate::{ShaderError, io, ir, resource, structure};
 
 pub use bitcode::census;
 pub use sampler::StaticSampler;
-pub use lower::{PixelMask, emulate_mesh, host_settings, mesh_emu_vs_for, needs_own_mesh_vs, set_emulate_mesh, set_host_barycentrics, set_host_inline_rt, set_host_max_wave, set_host_min_wave, set_host_nvidia, set_host_rdna, take_pack_why, with_pixel_mask};
+pub use lower::{PixelMask, emulate_mesh, host_settings, mesh_emu_indexed, mesh_emu_vs_for, mesh_emu_vs_indexed, needs_own_mesh_vs, set_emulate_mesh, set_host_barycentrics, set_host_inline_rt, set_host_max_wave, set_host_min_wave, set_host_nvidia, set_host_rdna, take_pack_why, with_pixel_mask};
 
 /// The row of its output signature a translated vertex or mesh program (`dxil`, as [`translate`]
 /// makes it) writes `SV_Position` in: where a pixel program translated for the console's sample
@@ -3204,6 +3204,19 @@ mod tests {
                     .unwrap_or_else(|e| panic!("{prim:#x}: vertex shader: {e}"));
             }
         }
+        // (`LEONIDA_MESH_EMU_INDEXED`: the compute form that also writes indices, and the vertex
+        // shader drawn indexed, for a program of vertex outputs alone)
+        let was = lower::TEST_MESH_EMU_INDEXED.replace(Some(true));
+        let ms = emulated_triangle_mesh(TRIANGLE);
+        lower::TEST_MESH_EMU_INDEXED.set(was);
+        let emu = ms.mesh_emulation.clone().expect("an emulated mesh program");
+        assert_ne!(ms.dxil, emulated_triangle_mesh(TRIANGLE).dxil, "the indices are written with the switch alone");
+        let vs = mesh_emu_vs_indexed(&emu.layout).expect("vertex outputs alone");
+        #[cfg(windows)]
+        if let Some(v) = validator.as_mut() {
+            v.validate(&mut ms.dxil.clone()).unwrap_or_else(|e| panic!("indexed: compute form: {e}"));
+            v.validate(&mut vs.clone()).unwrap_or_else(|e| panic!("indexed: vertex shader: {e}"));
+        }
         // (and without the switch, the mesh program as before)
         assert!(triangle_mesh(TRIANGLE).unwrap().mesh_emulation.is_none());
     }
@@ -3239,15 +3252,24 @@ mod tests {
                 eprintln!("no SM 6.6 {label} device; skipped");
                 continue;
             };
-            for (prim, culled) in [
-                (TRIANGLE, false),
-                (TRIANGLE | EDGE_FLAGS, false),
-                (TRIANGLE | EDGE_FLAGS | CULL, true),
+            // (and drawn indexed, `LEONIDA_MESH_EMU_INDEXED`)
+            for (prim, culled, indexed) in [
+                (TRIANGLE, false, false),
+                (TRIANGLE | EDGE_FLAGS, false, false),
+                (TRIANGLE | EDGE_FLAGS | CULL, true, false),
+                (TRIANGLE, false, true),
+                (TRIANGLE | EDGE_FLAGS | CULL, true, true),
             ] {
+                let was = lower::TEST_MESH_EMU_INDEXED.replace(Some(indexed));
                 let ms = emulated_triangle_mesh(prim);
                 let p = host
                     .emulated_mesh_pipelines(&ms, &ps)
                     .unwrap_or_else(|e| panic!("{label}: pipelines: {e}"));
+                assert!(!p.indexed || indexed);
+                if indexed && prim == TRIANGLE {
+                    assert!(p.indexed, "{label}: a mesh program of vertex outputs alone is drawn indexed");
+                }
+                let label = &format!("{label}{}", if indexed { ", indexed" } else { "" });
                 let texels = host
                     .draw_with(
                         &p.root,
@@ -3272,9 +3294,11 @@ mod tests {
                             mesh: ms.mesh_emulation.as_ref().unwrap(),
                             groups: 3,
                             chunk: 2,
+                            indexed: p.indexed,
                         }),
                     )
                     .unwrap_or_else(|e| panic!("{label}: draw: {e}"));
+                lower::TEST_MESH_EMU_INDEXED.set(was);
                 let lit = texels.iter().filter(|t| t[3] != 0.0).count();
                 if culled {
                     assert_eq!(lit, 0, "{label}, {prim:#x}: a culled triangle lit texels");

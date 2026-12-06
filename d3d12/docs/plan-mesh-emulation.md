@@ -1,0 +1,80 @@
+# polaris-port: plan for the emulated mesh executions' cost (2026-12-06)
+
+Where the frame goes on an RX 580 now, what was tried against the emulated mesh executions, and what to do next.
+Steps 2 and 3 are code behind switches, off by default; each waits for a run that says whether it is worth keeping.
+
+## Where the frame stands
+
+From the five play runs of 2026-12-04 (`-Wave32Shared`, walking through the prison):
+
+- **The card is still the wall.** The log's "card's clock per frame" line says the card is 85 to 100% busy in most
+  of the run (5 to 25 ms a frame idle), the frame 130 to 190 ms (5 to 7.7 frames a second in the steady part).
+  The submitting thread's preparing is 55 to 75 ms of it, done while the card works.
+- **Emulated mesh executions: about 2,900 a frame** (median; 200 to 5,900 by view), about **10,000 groups a frame**
+  in all: 3 to 4 groups an execution, the largest 212.
+- On 2026-12-03 a timing run (`-CardTiming`) gave 26 to 42 us of the card an execution after the converter and
+  the commands without root constants. At 2,900 a frame that is **75 to 120 ms of a 150 ms frame**: still most of it.
+
+## What was tried, and what it says
+
+| Try | Result | What it says |
+|---|---|---|
+| One pass an execution (`-MeshPasses 1`) | 382-413 -> 226-241 ms a frame | Empty passes cost as much as full ones |
+| Commands without root constants, converter of 64 threads | 42 -> 15.8 us an execution on the bench | The driver building commands on the card was most of it |
+| Waits only where the list wrote (`LEONIDA_MESH_EMU_WAIT_ALWAYS=0`) | not measured alone | |
+| Runs recorded phase by phase (`LEONIDA_MESH_EMU_RUNS=1`): all converters, one barrier, all compute forms, one barrier, all draws | 192 vs 188 ms (no change) | **The barriers between executions are not the cost** |
+
+On the bench an execution is 15.8 us (converter and barriers 6.5, dispatch and draw 8.8); in the game 26 to 42.
+What the game adds is the work itself: the compute form (the console's mesh program, 128 lanes a group) and the
+draw. So "joining the draws" in the sense of fewer barriers or fewer commands has little left to win: the runs
+already gave the card everything at once, and the frame did not move.
+
+## What a group's draw costs, and the one large waste in sight
+
+An emulated mesh group is drawn as an instance of `3 * max_primitives` vertices, not indexed
+(`indirect::mesh_emu`, `emit::lower::mesh_emu_vs_for`):
+
+- every group runs `3 * 128 = 384` vertex shader invocations, whatever its real counts (a meshlet is often about 64
+  vertices and up to 124 primitives). Slots past the real count are culled, but their invocations run;
+- every corner is a vertex of its own: the post-transform cache cannot reuse a vertex between triangles;
+- for a pixel program without barycentrics on the card, each invocation also reads the other two corners' rows
+  (`LEONIDA_VTX`), three vertices' worth of reads per corner.
+
+At 10,000 groups a frame that is about **3.8 million vertex invocations a frame**, against some 0.6 to 1.2 million
+with indexed draws of the real counts. This is the one place found where the emulation does several times the
+console's work. Not measured on its own yet.
+
+## Plan
+
+Each step is a switch, off by default, with a launcher in `scripts/rx580`; it becomes the default only after a run
+in the same place says it is faster and the picture is the same.
+
+1. **Measure by kind (one run, no code).** `Teste-MedirPlaca.cmd` standing still in a street: the card's time by
+   command kind (indirect executions, dispatches, direct mesh draws, plain draws). It says how much of the 75 to
+   120 ms is the compute forms and how much the draws. If the draws are under a quarter of it, skip step 3.
+2. **Culled corners read nothing (done, `LEONIDA_MESH_EMU_VS_SKIP=1`, `-MeshVsSkip`, `Teste-MeshPulaDescartados.cmd`).**
+   The vertex shader branches on the primitive's culled bit before its reads: a culled corner writes a position of
+   NaN and zeros and ends. The slots past a group's own count and the primitives it culls then cost a load and a
+   branch instead of every row. Translator only (`emit::lower::emu_vs`); passes dxil.dll. If it gains in the same
+   place, the vertex shader's reads are a real part of the cost, and step 3 is worth its size.
+3. **Indexed draws where the pixel program needs no barycentrics (done, `LEONIDA_MESH_EMU_INDEXED=1`,
+   `-MeshIndexed`, `Teste-MeshIndexado.cmd`).** The compute form also writes each primitive's three indices,
+   `slot * max_vertices + vertex` (all three the slot's vertex 0 for a culled one, a triangle of no area), after the
+   pass's slots: slot `s`'s from `end * group_bytes + s * 12 * max_primitives` (`end` the third control constant).
+   A group then takes `12 * max_primitives` more bytes (`mesh_emu::footprint`); the table comes after the indices.
+   A pipeline whose mesh program has no per-primitive outputs and whose pixel program needs no vertex shader of its
+   own gets `emit::mesh_emu_vs_indexed` (vertex id `/ max_vertices` the slot, `%` the vertex) and draws indexed:
+   `DrawIndexedInstanced(3 * max_primitives * groups, 1, ...)` for a direct dispatch, and for an indirect one the
+   converter's third command of each pass (`mesh_emu::INDEXED`, 20 bytes, `{3 * max_primitives * groups, 1, 0, 0,
+   0}`, a signature of its own). The output buffer is read as `NON_PIXEL_SHADER_RESOURCE | INDEX_BUFFER`
+   (`mesh_emu::out_read_state`), and the draw makes `State::cache` forget the title's index buffer, so its next
+   indexed draw sets it again. Runs (`LEONIDA_MESH_EMU_RUNS`) are off with it: their slices have no room for
+   indices. Tested: the converter's commands on WARP, and the emulated triangle drawn indexed on WARP and on the
+   card (`emit::tests::emulated_mesh_triangles_draw_as_mesh_ones`); dxil.dll takes both shaders. Not run in the game
+   yet: watch for missing or stretched geometry, and the count of pipelines with `indexed=true` in the log.
+4. **Merging executions of the same pipeline (only if step 1 says the commands still cost).** Within a run, the
+   executions that share a pipeline and differ only in root constants could be one converter dispatch and one
+   compute and draw over all their records, the constants read from a table by record. Large, and the runs result
+   says the gain is small; last.
+
+What will not be done: more work on barriers between executions (the runs settled it).

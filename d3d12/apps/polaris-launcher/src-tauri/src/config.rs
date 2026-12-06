@@ -38,6 +38,17 @@ pub enum Patches {
     None,
 }
 
+/// One detail setting swapped between its two ends every 20 s in one run (`-AbDetail`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AbDetail {
+    Off,
+    /// The models' distance: 50 m against 1000 m.
+    Lod,
+    /// Small objects culled: 1 against 16.
+    Cull,
+}
+
 /// The three starting points the first page offers.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -81,6 +92,15 @@ pub struct Settings {
     pub short_lists: bool,
     pub measure: bool,
     pub card_timing: bool,
+    /// Tests of 2026-12-04 to 06, off by default: the emulated mesh draws' vertex shader skips culled
+    /// triangles (`-MeshVsSkip`), the emulated mesh draws indexed (`-MeshIndexed`), heap indices read once a
+    /// wave in pixel shaders (`-HeapFirstLane`), 8 ms of waiting for shaders a frame (`-ShaderWaitMs 8`), and
+    /// the detail A/B run (`-AbDetail`).
+    pub mesh_vs_skip: bool,
+    pub mesh_indexed: bool,
+    pub heap_first_lane: bool,
+    pub short_shader_wait: bool,
+    pub ab_detail: AbDetail,
     /// The console window stays open when the game ends, to read what it said.
     pub keep_console: bool,
 }
@@ -111,6 +131,11 @@ impl Default for Settings {
             short_lists: false,
             measure: false,
             card_timing: false,
+            mesh_vs_skip: false,
+            mesh_indexed: false,
+            heap_first_lane: false,
+            short_shader_wait: false,
+            ab_detail: AbDetail::Off,
             keep_console: true,
         }
     }
@@ -191,6 +216,9 @@ impl Settings {
         flag(self.measure, "Measure");
         flag(self.card_timing, "CardTiming");
         flag(self.fsr, "Fsr");
+        flag(self.mesh_vs_skip, "MeshVsSkip");
+        flag(self.mesh_indexed, "MeshIndexed");
+        flag(self.heap_first_lane, "HeapFirstLane");
         let mut value = |name: &str, v: String| {
             a.push(format!("-{name}"));
             a.push(v);
@@ -224,6 +252,14 @@ impl Settings {
         }
         if self.short_lists {
             value("TrimS", "5".into());
+        }
+        if self.short_shader_wait {
+            value("ShaderWaitMs", "8".into());
+        }
+        match self.ab_detail {
+            AbDetail::Off => {}
+            AbDetail::Lod => value("AbDetail", quote("lod")),
+            AbDetail::Cull => value("AbDetail", quote("cull")),
         }
         let mut more = Vec::new();
         if self.fsr && self.frame_gen {
@@ -330,6 +366,21 @@ mod tests {
         assert!(c.contains(r"-Fsr") && c.contains(r"-FidelityFxDir 'E:\ffx'"), "{c}");
         assert!(!c.contains("-Lowest"), "FSR renders from 720 lines: {c}");
         assert!(c.ends_with("-More @{ LEONIDA_FSR_FRAMEGEN = '1' }"), "{c}");
+    }
+
+    #[test]
+    fn the_new_tests_become_their_switches() {
+        let mut s = settings();
+        s.mesh_vs_skip = true;
+        s.mesh_indexed = true;
+        s.heap_first_lane = true;
+        s.short_shader_wait = true;
+        s.ab_detail = AbDetail::Lod;
+        let joined = s.arguments().0.join(" ");
+        for want in ["-MeshVsSkip", "-MeshIndexed", "-HeapFirstLane", "-ShaderWaitMs 8", "-AbDetail 'lod'"] {
+            assert!(joined.contains(want), "{joined}");
+        }
+        assert_eq!(s.preset(), Some(Preset::Balanced), "tests are not graphics");
     }
 
     #[test]

@@ -790,9 +790,26 @@ pub(crate) struct Emulated {
     pub(crate) vs_srv: u32,
     pub(crate) max_primitives: u32,
     pub(crate) group_bytes: u32,
+    /// polaris-port (`LEONIDA_MESH_EMU_INDEXED`): drawn indexed, from the indices the compute form
+    /// wrote after the slots (`crate::indirect::mesh_emu::indexed`).
+    pub(crate) indexed: bool,
 }
 
 impl Emulated {
+    /// The bytes a group takes of the output buffer (`crate::indirect::mesh_emu::footprint`).
+    pub(crate) fn footprint(&self) -> u32 {
+        crate::indirect::mesh_emu::footprint(self.group_bytes, self.max_primitives)
+    }
+
+    /// The index buffer of a pass of `capacity` slots in the output buffer at `gpu` (indexed alone).
+    pub(crate) fn index_view(&self, gpu: u64, capacity: u32) -> D3D12_INDEX_BUFFER_VIEW {
+        D3D12_INDEX_BUFFER_VIEW {
+            BufferLocation: gpu + u64::from(capacity) * u64::from(self.group_bytes),
+            SizeInBytes: capacity * 12 * self.max_primitives,
+            Format: windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_R32_UINT,
+        }
+    }
+
     pub(crate) fn cs_uav(&self) -> u32 {
         self.cs_ctrl + 1
     }
@@ -1328,7 +1345,15 @@ impl HostPipeline {
                 }
                 made
             });
-        let vs = own_vs.as_deref().unwrap_or(&emu.vs);
+        // polaris-port (`LEONIDA_MESH_EMU_INDEXED`): otherwise, a mesh program of vertex outputs alone is
+        // drawn indexed, a vertex shader run a vertex (`crate::indirect::mesh_emu::indexed`).
+        let indexed_vs = (own_vs.is_none()
+            && crate::indirect::mesh_emu::indexed()
+            && !ps_translated.as_ref().is_some_and(|t| leonida_shader::emit::needs_own_mesh_vs(&t.host.dxil))
+            && crate::indirect::mesh_emu::indexed_signature().is_some())
+        .then(|| leonida_shader::emit::mesh_emu_vs_indexed(&emu.layout))
+        .flatten();
+        let vs = own_vs.as_deref().or(indexed_vs.as_deref()).unwrap_or(&emu.vs);
         let desc = D3D12_GRAPHICS_PIPELINE_STATE_DESC {
             // SAFETY: a borrowed pointer the description never releases.
             pRootSignature: unsafe { std::mem::transmute_copy(&root) },
@@ -1360,7 +1385,8 @@ impl HostPipeline {
             )
         };
         let pso = made.map_err(|e| refused("graphics pipeline", e)).ok()?;
-        tracing::info!(?shaders, max_primitives = emu.max_primitives, group_bytes = emu.group_bytes, "host mesh pipeline, emulated");
+        let indexed = indexed_vs.is_some();
+        tracing::info!(?shaders, max_primitives = emu.max_primitives, group_bytes = emu.group_bytes, indexed, "host mesh pipeline, emulated");
         crate::host::name(&pso, || format!("{shaders:?} emulated"));
         let name = format!("{shaders:?}");
         Some(HostPipeline {
@@ -1393,6 +1419,7 @@ impl HostPipeline {
                 vs_srv,
                 max_primitives: emu.max_primitives,
                 group_bytes: emu.group_bytes,
+                indexed,
             })),
             name,
         })

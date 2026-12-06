@@ -172,6 +172,8 @@ times each of the game's commands on the card.
 | `-Wave32Pairs` | the same, but each console wave keeps its wave operations to its own 32 lanes, as on the console (a test, not yet tried in the game) |
 | `-LodMetres 50` | the distance detailed models are drawn to, in metres, held for the whole run (off by default: `-Patches low` already puts it at 97 m; 50 cuts nearer). After VIctory-xmem |
 | `-AbDetail lod` | a test: every 20 s the detail distance swaps between 50 m and 1000 m, said in the log (`detail A/B: now`), so standing still shows what it is worth in draws per frame in one place (`cull`: the small-object threshold at 1 and 16). `Teste-DistanciaAB.cmd` |
+| `-HeapFirstLane` | a test, after larp-amd: pixel programs read a descriptor index that is the same in every lane as one value for the wave, so AMD's driver need not loop over the lanes (on RDNA 2 it fixed lost devices). `Teste-IndicePorOnda.cmd` |
+| `-ShaderWaitMs 8` | a test, after larp-amd: a frame waits at most that long for shaders being made (10,000 ms by default), so new things show up a moment later instead of the picture stopping. `Teste-EsperaCurta.cmd` |
 | `-LodScale` / `-SmallCull` / `-VehicleLodBias` | the same as scale (`S * 950 + 50` m), small-object culling and lower vehicle models, held for the run (off by default, which leaves `-Patches low`'s 0.05, 3.5 and 1.5) |
 | `-MeshPasses 1` | passes of an emulated indirect mesh draw (1 by default; 0 leaves the runtime's 4) |
 | `-Measure` | a diagnostics run: timelines of a few frames, the card's time on the runtime's own lists and on the game's, the runs of mesh draws, and a profile of the runtime's threads, into the log folder (do not read its frame rate) |
@@ -241,6 +243,9 @@ This project is a fork and carries on the work of others, under the same license
 - Simo (@Nharzallah), author of SimLauncher, whose emulated mesh shader code is the base of the mesh emulation: the
   compute and vertex shaders a mesh shader becomes; and EduBertozzi, whose original design that emulation follows.
   The indirect path, its converter and the performance work since are this fork's.
+- Other forks of VIctory whose findings were ported here (GPL-3.0): VIctory-xmem (the held LOD distance and culling),
+  victory-rx580 (the `-Patches low` quality patches) and [larp-amd](https://github.com/iceboerg00/larp-amd), from
+  gamingwithhomie's larp (heap indices read once a wave, the short shader wait).
 - [Mesa](https://gitlab.freedesktop.org/mesa/mesa), [LLVM](https://llvm.org/),
   [SPIRV-Tools](https://github.com/KhronosGroup/SPIRV-Tools), [libHttpClient](https://github.com/microsoft/libHttpClient)
   and [rpf9-explorer](https://github.com/breadbbbb/rpf9-explorer), used as references or as third-party code.

@@ -1777,6 +1777,29 @@ pub(super) fn wave_declared(wave: u32, group: u32) -> bool {
     !(wave == 32 && (group <= 32 || wave32_shared() || wave32_pairs()) && host_min_wave() > 32)
 }
 
+/// polaris-port, a test (`LEONIDA_HEAP_FIRST_LANE=1`; off by default), after larp-amd's `heap_first_lane`
+/// (iceboerg00/larp-amd, GPL-3.0): in a pixel program, a descriptor heap index without the non-uniform mark is
+/// read as one value for the wave (`WaveReadLaneFirst`) before its handle is made
+/// ([`super::shader::Shader::heap_handle_at`]). By D3D12's rules such an index is the same in every lane, so no
+/// result changes where they hold. Why: AMD's Windows driver made a wrong address from a per-lane index in a pixel
+/// program's divergent code on RDNA 2 (device lost seconds into the world, larp-amd's testers); read as one value
+/// the driver also need not loop over the lanes' indices, which may be cheaper on GCN. Pixel programs only: a
+/// compute program here may hold two console waves in one host wave (`LEONIDA_WAVE32_SHARED`).
+pub(crate) fn heap_first_lane() -> bool {
+    #[cfg(test)]
+    if let Some(on) = TEST_HEAP_FIRST_LANE.get() {
+        return on;
+    }
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("LEONIDA_HEAP_FIRST_LANE").is_some_and(|v| v == "1"))
+}
+
+#[cfg(test)]
+thread_local! {
+    /// A test's choice for [`heap_first_lane`], for its thread only.
+    pub(super) static TEST_HEAP_FIRST_LANE: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+}
+
 /// polaris-port, a test (`LEONIDA_WAVE32_SHARED=1`; off by default): on a host of 64-lane
 /// waves only, a compute program lowered for console waves of 32 in groups of more than 32
 /// threads is not refused ([`host_refuses_wave`]) but run without `WaveSize`, two console

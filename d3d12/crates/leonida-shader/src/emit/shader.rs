@@ -1081,6 +1081,15 @@ impl Shader {
         props: (u32, u32),
         bounded: bool,
     ) -> V {
+        // polaris-port (`LEONIDA_HEAP_FIRST_LANE`, a pixel program's): an index without the non-uniform mark is read
+        // as one value for the wave first, so the driver makes the handle from a scalar.
+        let index = if self.pixel && !nonuniform && !matches!(index, V::Const(_)) && super::lower::heap_first_lane() {
+            self.flags |= flags::WAVE_OPS;
+            let i32t = self.t.i32;
+            self.op(block, "waveReadLaneFirst.i32", Attr::NoUnwind, i32t, 118, &[index])
+        } else {
+            index
+        };
         // a view index past the host heap (`set_view_heap_limit`) reads its null slot instead
         // (the raw twins of buffer views lie past it: such an index comes bounded)
         let limit = if bounded { 0 } else { VIEW_LIMIT.load(std::sync::atomic::Ordering::Relaxed) };
@@ -1701,6 +1710,31 @@ impl Shader {
 mod tests {
     use super::super::bitcode::Term;
     use super::*;
+
+    /// Whether making a heap handle in a `pixel` program at a loaded index, with `LEONIDA_HEAP_FIRST_LANE` as
+    /// `first_lane`, takes a wave operation (the index read as one value).
+    fn takes_first_lane(pixel: bool, first_lane: bool, nonuniform: bool) -> bool {
+        let was = super::super::lower::TEST_HEAP_FIRST_LANE.replace(Some(first_lane));
+        let mut s = Shader::new(pixel);
+        let b = s.entry;
+        let (one, two) = (s.m.i32(1), s.m.i32(2));
+        let index = s.m.bin(b, super::super::bitcode::Bin::Add, one, two);
+        s.heap_handle(b, index, false, nonuniform, (11, 0));
+        let constant = s.m.i32(5);
+        let before = s.flags & flags::WAVE_OPS;
+        s.heap_handle(b, constant, false, false, (11, 0));
+        assert_eq!(s.flags & flags::WAVE_OPS, before, "a constant index is left as it is");
+        super::super::lower::TEST_HEAP_FIRST_LANE.set(was);
+        s.flags & flags::WAVE_OPS != 0
+    }
+
+    #[test]
+    fn heap_indices_are_read_once_a_wave_only_in_pixel_programs_when_asked() {
+        assert!(takes_first_lane(true, true, false));
+        assert!(!takes_first_lane(true, false, false), "off by default");
+        assert!(!takes_first_lane(true, true, true), "a non-uniform index keeps its lanes");
+        assert!(!takes_first_lane(false, true, false), "not in other programs");
+    }
 
     #[test]
     fn sampler_handle_is_emitted_once_in_entry_and_cached() {

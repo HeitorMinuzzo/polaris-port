@@ -104,6 +104,7 @@ pub mod queue;
 pub mod replay;
 #[cfg(windows)]
 mod residency;
+mod vram_priority;
 pub mod resource;
 pub mod root;
 #[cfg(windows)]

@@ -176,6 +176,7 @@ times each of the game's commands on the card.
 | `-ShaderWaitMs 8` | a test, after larp-amd: a frame waits at most that long for shaders being made (10,000 ms by default), so new things show up a moment later instead of the picture stopping. `Teste-EsperaCurta.cmd` |
 | `-MeshVsSkip` | a test: the vertex shader of the emulated mesh draws reads nothing for culled triangles, most of a small group's 128 slots (`d3d12/docs/plan-mesh-emulation.md`). `Teste-MeshPulaDescartados.cmd` |
 | `-MeshIndexed` | a test: the emulated mesh draws become indexed draws where the pixel shader needs nothing per triangle, the vertex shader run once a vertex instead of 384 times a group (`d3d12/docs/plan-mesh-emulation.md`, step 3). `Teste-MeshIndexado.cmd` |
+| `-ResidencyPriority` | a test, after larp's `residency.rs`: video memory residency priorities, so a full 8 GB card evicts read-only textures and staging memory before render targets, depth and written buffers. `Teste-PrioridadeVram.cmd` |
 | `-LodScale` / `-SmallCull` / `-VehicleLodBias` | the same as scale (`S * 950 + 50` m), small-object culling and lower vehicle models, held for the run (off by default, which leaves `-Patches low`'s 0.05, 3.5 and 1.5) |
 | `-MeshPasses 1` | passes of an emulated indirect mesh draw (1 by default; 0 leaves the runtime's 4) |
 | `-Measure` | a diagnostics run: timelines of a few frames, the card's time on the runtime's own lists and on the game's, the runs of mesh draws, and a profile of the runtime's threads, into the log folder (do not read its frame rate) |
@@ -247,7 +248,8 @@ This project is a fork and carries on the work of others, under the same license
   The indirect path, its converter and the performance work since are this fork's.
 - Other forks of VIctory whose findings were ported here (GPL-3.0): VIctory-xmem (the held LOD distance and culling),
   victory-rx580 (the `-Patches low` quality patches) and [larp-amd](https://github.com/iceboerg00/larp-amd), from
-  gamingwithhomie's larp (heap indices read once a wave, the short shader wait).
+  gamingwithhomie's larp (heap indices read once a wave, the short shader wait), and
+  [larp](https://github.com/gamingwithhomie/larp) itself (the video memory residency priorities).
 - [Mesa](https://gitlab.freedesktop.org/mesa/mesa), [LLVM](https://llvm.org/),
   [SPIRV-Tools](https://github.com/KhronosGroup/SPIRV-Tools), [libHttpClient](https://github.com/microsoft/libHttpClient)
   and [rpf9-explorer](https://github.com/breadbbbb/rpf9-explorer), used as references or as third-party code.

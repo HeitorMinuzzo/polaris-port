@@ -476,7 +476,12 @@ pub(crate) unsafe fn create_committed_r9g9b9e5_or_legacy(
             )
         };
         match (hr, made) {
-            (Ok(()), Some(made)) => return Ok((made, true)),
+            (Ok(()), Some(made)) => {
+                if let Some(priority) = crate::vram_priority::for_flags(heap.Type, desc.Flags) {
+                    crate::vram_priority::set(device, &made, priority);
+                }
+                return Ok((made, true));
+            }
             (Ok(()), None) => return Err(windows::core::Error::empty()),
             (Err(e), _) if e.code() == E_OUTOFMEMORY => return Err(e),
             (Err(e), _) => {
@@ -487,7 +492,12 @@ pub(crate) unsafe fn create_committed_r9g9b9e5_or_legacy(
     let mut made: Option<ID3D12Resource> = None;
     // SAFETY: forwarded from caller; `made` is ours.
     unsafe { device.CreateCommittedResource(heap, heap_flags, desc, initial_state, clear, &mut made)? };
-    made.map(|m| (m, false)).ok_or_else(windows::core::Error::empty)
+    let made = made.ok_or_else(windows::core::Error::empty)?;
+    // polaris-port (`LEONIDA_RESIDENCY_PRIORITY`): targets and written textures kept on the card first.
+    if let Some(priority) = crate::vram_priority::for_flags(heap.Type, desc.Flags) {
+        crate::vram_priority::set(device, &made, priority);
+    }
+    Ok((made, false))
 }
 
 /// Creates a placed texture in `heap` at `offset` with `DXGI_FORMAT_R9G9B9E5_SHAREDEXP` in

@@ -582,6 +582,7 @@ fn twin_texture(
         return None;
     };
     let _ = crate::host::resident(&host.device, &texture);
+    crate::vram_priority::set(&host.device, &texture, crate::vram_priority::Priority::Critical);
     #[cfg(feature = "diagnostics")]
     crate::census::made(&texture, "colour twins of depth textures");
     crate::host::name(&texture, || {
@@ -645,6 +646,7 @@ fn twin_texture(
         }
         texture.map(|texture| {
             let _ = crate::host::resident(&host.device, &texture);
+            crate::vram_priority::set(&host.device, &texture, crate::vram_priority::Priority::Critical);
             #[cfg(feature = "diagnostics")]
             crate::census::made(&texture, "colour twins of depth textures");
             crate::host::name(&texture, || {

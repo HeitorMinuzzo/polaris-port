@@ -269,6 +269,7 @@ fn block(device: &ID3D12Device, kind: usize) -> Option<ID3D12Heap> {
         return None;
     }
     let heap = heap?;
+    crate::vram_priority::set(device, &heap, crate::vram_priority::Priority::Low);
     if let Err(e) = crate::host::resident(device, &heap).and_then(|()| crate::host::mapped(device)) {
         tracing::warn!(error = %e, kind, "a block of small buffers is not resident");
         return None;

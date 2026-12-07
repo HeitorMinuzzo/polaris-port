@@ -13,7 +13,7 @@ const WAVES: Record<Wave32, string> = {
   off: "Sem elas, o mundo fica preto debaixo do HUD. Só para teste.",
 }
 
-type Trial = "mesh_vs_skip" | "mesh_indexed" | "heap_first_lane" | "short_shader_wait"
+type Trial = "mesh_vs_skip" | "mesh_indexed" | "heap_first_lane" | "short_shader_wait" | "residency_priority"
 
 const TRIALS: { key: Trial; title: string; text: string; fresh?: boolean }[] = [
   {
@@ -33,6 +33,11 @@ const TRIALS: { key: Trial; title: string; text: string; fresh?: boolean }[] = [
     title: "Índice por onda",
     text: "Pixel shaders leem o índice de textura uma vez por onda (do larp-amd).",
     fresh: true,
+  },
+  {
+    key: "residency_priority",
+    title: "Prioridade na VRAM",
+    text: "Com a placa cheia, o Windows tira primeiro texturas paradas e mantém os render targets (do larp).",
   },
   {
     key: "short_shader_wait",

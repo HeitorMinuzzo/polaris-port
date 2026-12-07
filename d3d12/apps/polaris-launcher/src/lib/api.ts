@@ -36,6 +36,7 @@ export interface Settings {
   mesh_indexed: boolean
   heap_first_lane: boolean
   short_shader_wait: boolean
+  residency_priority: boolean
   ab_detail: AbDetail
   keep_console: boolean
 }

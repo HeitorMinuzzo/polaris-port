@@ -5969,6 +5969,7 @@ fn late_line(frames: f64) {
     buffers_made::line();
     #[cfg(feature = "diagnostics")]
     crate::residency::line();
+    crate::vram_priority::line();
     crate::port_journal::line(frames);
     crate::port::log(frames);
     crate::port_cbv::log(frames);
@@ -6429,6 +6430,7 @@ impl Host {
         match (ok, made) {
             (Ok(()), Some(buffer)) => {
                 tracing::info!(mb = size >> 20, "the buffer of {what}");
+                crate::vram_priority::set(&self.device, &buffer, crate::vram_priority::Priority::Critical);
                 crate::host::name(&buffer, || what.to_owned());
                 // SAFETY: a live buffer.
                 let gpu = unsafe { buffer.GetGPUVirtualAddress() };
@@ -13326,6 +13328,9 @@ impl Host {
         if let Some(b) = &buffer {
             crate::census::made_at(b, "read-back buffers", std::panic::Location::caller());
         }
+        if let Some(b) = &buffer {
+            crate::vram_priority::set(&self.device, b, crate::vram_priority::Priority::Low);
+        }
         match made {
             Ok(()) => buffer,
             Err(e) => {
@@ -13395,6 +13400,9 @@ impl Host {
         }
         #[cfg(feature = "diagnostics")]
         buffers_made::made(buffers_made::UPLOAD, size, false, began, std::panic::Location::caller());
+        if let Some(b) = &buffer {
+            crate::vram_priority::set(&self.device, b, crate::vram_priority::Priority::Low);
+        }
         match made {
             Ok(()) => Some((buffer?, data.cast())),
             Err(e) => {
@@ -14761,6 +14769,9 @@ impl Host {
         }
         #[cfg(feature = "diagnostics")]
         buffers_made::made(buffers_made::SHARED, size, false, began, std::panic::Location::caller());
+        if let Some(b) = &buffer {
+            crate::vram_priority::set(&self.device, b, crate::vram_priority::Priority::Low);
+        }
         match made {
             Ok(()) => Some((buffer?, data.cast())),
             Err(e) => {
@@ -14849,6 +14860,9 @@ impl Host {
         if let Some(b) = &buffer {
             crate::census::made_at(b, "card buffers the CPU maps", std::panic::Location::caller());
         }
+        if let Some(b) = &buffer {
+            crate::vram_priority::set(&self.device, b, crate::vram_priority::Priority::Elevated);
+        }
         match made {
             Ok(()) => Some((buffer?, data.cast())),
             Err(e) => {
@@ -14900,6 +14914,9 @@ impl Host {
             crate::book::made(b, || "an unordered access buffer".into());
         }
         let made = made.and_then(|()| buffer.as_ref().map_or(Ok(()), |b| resident(&self.device, b))).and_then(|()| mapped(&self.device));
+        if let Some(b) = &buffer {
+            crate::vram_priority::set(&self.device, b, crate::vram_priority::Priority::Elevated);
+        }
         match made {
             Ok(()) => buffer,
             Err(e) => {

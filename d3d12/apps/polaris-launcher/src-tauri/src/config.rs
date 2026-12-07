@@ -100,6 +100,8 @@ pub struct Settings {
     pub mesh_indexed: bool,
     pub heap_first_lane: bool,
     pub short_shader_wait: bool,
+    /// Video memory residency priorities (`-ResidencyPriority`).
+    pub residency_priority: bool,
     pub ab_detail: AbDetail,
     /// The console window stays open when the game ends, to read what it said.
     pub keep_console: bool,
@@ -135,6 +137,7 @@ impl Default for Settings {
             mesh_indexed: false,
             heap_first_lane: false,
             short_shader_wait: false,
+            residency_priority: false,
             ab_detail: AbDetail::Off,
             keep_console: true,
         }
@@ -219,6 +222,7 @@ impl Settings {
         flag(self.mesh_vs_skip, "MeshVsSkip");
         flag(self.mesh_indexed, "MeshIndexed");
         flag(self.heap_first_lane, "HeapFirstLane");
+        flag(self.residency_priority, "ResidencyPriority");
         let mut value = |name: &str, v: String| {
             a.push(format!("-{name}"));
             a.push(v);
@@ -375,9 +379,10 @@ mod tests {
         s.mesh_indexed = true;
         s.heap_first_lane = true;
         s.short_shader_wait = true;
+        s.residency_priority = true;
         s.ab_detail = AbDetail::Lod;
         let joined = s.arguments().0.join(" ");
-        for want in ["-MeshVsSkip", "-MeshIndexed", "-HeapFirstLane", "-ShaderWaitMs 8", "-AbDetail 'lod'"] {
+        for want in ["-MeshVsSkip", "-MeshIndexed", "-HeapFirstLane", "-ResidencyPriority", "-ShaderWaitMs 8", "-AbDetail 'lod'"] {
             assert!(joined.contains(want), "{joined}");
         }
         assert_eq!(s.preset(), Some(Preset::Balanced), "tests are not graphics");

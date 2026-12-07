@@ -119,6 +119,12 @@ export function GraphicsPage({ settings: s, update }: { settings: Settings; upda
           <Row title="Luz da água" text="Desligada, a água fica mais escura e azul, e a placa trabalha menos.">
             <Switch checked={!s.no_water_light} onCheckedChange={(on) => update({ no_water_light: !on })} />
           </Row>
+          <Row title="Sombras de personagens nas lâmpadas" text="Desligadas, personagens não fazem sombra na luz de lâmpadas (a do sol fica). Na cela eram ~25% do trabalho da placa; ainda sem teste de fps.">
+            <Switch checked={!s.no_lamp_shadows} onCheckedChange={(on) => update({ no_lamp_shadows: !on })} />
+          </Row>
+          <Row title="Reflexo nos espelhos" text="Desligado, espelhos não mostram personagens nem objetos (~6% da placa na cela).">
+            <Switch checked={!s.no_mirror} onCheckedChange={(on) => update({ no_mirror: !on })} />
+          </Row>
         </CardContent>
       </Card>
 

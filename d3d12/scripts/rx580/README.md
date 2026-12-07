@@ -31,6 +31,8 @@ Opções extras vão depois do nome, por exemplo `Jogar.cmd -Log -ScratchFloor -
 | `Teste-MedirPlaca.cmd` | O mesmo de `Teste-Wave32.cmd`, cronometrando cada comando na placa (`-CardTiming`): o log diz em que a placa gasta o tempo. Bem mais lento, e usa mais memória |
 | `Teste-RaiosAB.cmd` | O mesmo de `Teste-Wave32.cmd`, tirando e devolvendo a cada 10 s os passes de "resolve" dos raios (`-AbRtResolve`): as linhas `A/B phase` do log dizem quanto eles custam na placa, na mesma cena (RX 580: uns 5 ms por quadro). Blocos magenta na metade do tempo são esperados; é só um teste |
 | `Teste-SondasNuvensAB.cmd` | O mesmo, alternando a cada 10 s o preparo dos raios das sondas de tela (`39f0e9aeb156a61c`) e as nuvens e a neblina (grupo `fog`) (`-AbSkip`): as linhas `A/B phase` dizem quanto cada um custa e como a imagem fica sem eles. É só um teste |
+| `Teste-SombrasEspelhoAB.cmd` | O mesmo, alternando a cada 10 s as sombras de personagens nas luzes de lâmpada (grupo `lampskin`, ~70 ms no Teste-MedirPlaca de 7/12) e o espelho (grupo `mirror`, ~16 ms): as linhas `A/B phase` dizem quanto cada um custa; repare no que some da imagem. É só um teste |
+| `Teste-SombrasPixelAB.cmd` | O mesmo para as sombras de lâmpada só, junto com todos os desenhos de mesh em um pixel (`-AbSkip lampskin -AbOnePixel`): diz se elas custam nos vértices (o esqueleto de novo para cada luz) ou nos pixels. É só um teste |
 | `Teste-SemMesh.cmd` | Emulação de mesh desligada (teste de travamento; falta geometria) |
 | `pagefile-late.ps1` | Ativa um arquivo de paginação num segundo disco que o Windows não cria no boot (veja o começo do arquivo) |
 

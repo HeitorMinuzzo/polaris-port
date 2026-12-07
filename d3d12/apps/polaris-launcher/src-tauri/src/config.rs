@@ -49,6 +49,18 @@ pub enum AbDetail {
     Cull,
 }
 
+/// Passes left out and back in every 10 s in one run (`-AbSkip`, `-AbOnePixel`), to measure them.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AbPasses {
+    Off,
+    /// The characters' shadows in the lamps' maps and the mirror (`-AbSkip 'lampskin,mirror'`).
+    Shadows,
+    /// Those shadows with every mesh draw at one pixel by turns: vertices against pixels
+    /// (`-AbSkip 'lampskin' -AbOnePixel`).
+    Pixels,
+}
+
 /// The three starting points the first page offers.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -77,6 +89,11 @@ pub struct Settings {
     /// The lowest height of the title's dynamic resolution.
     pub lowest: u32,
     pub no_water_light: bool,
+    /// Characters cast no shadow in the lamps' maps (`-NoLampShadows`): some 70 of 270 ms a frame on the
+    /// RX 580 in a cell (2026-12-07), the sun's shadows stay.
+    pub no_lamp_shadows: bool,
+    /// Mirrors show no characters or objects (`-NoMirror`): some 16 ms there.
+    pub no_mirror: bool,
     pub fsr: bool,
     pub frame_gen: bool,
     pub fidelityfx_dir: String,
@@ -103,6 +120,7 @@ pub struct Settings {
     /// Video memory residency priorities (`-ResidencyPriority`).
     pub residency_priority: bool,
     pub ab_detail: AbDetail,
+    pub ab_passes: AbPasses,
     /// The console window stays open when the game ends, to read what it said.
     pub keep_console: bool,
 }
@@ -112,13 +130,16 @@ impl Default for Settings {
         Settings {
             game_exe: String::new(),
             repo: String::new(),
-            lod_metres: None,
+            // Jogar.cmd's 50 m (the detail A/B of 2026-12-07: about +35% fps against 1000 m).
+            lod_metres: Some(50.0),
             small_cull: None,
             vehicle_lod_bias: None,
             patches: Patches::Low,
             skip: Skip::Default,
             lowest: 540,
             no_water_light: false,
+            no_lamp_shadows: false,
+            no_mirror: false,
             fsr: false,
             frame_gen: false,
             fidelityfx_dir: String::new(),
@@ -139,6 +160,7 @@ impl Default for Settings {
             short_shader_wait: false,
             residency_priority: false,
             ab_detail: AbDetail::Off,
+            ab_passes: AbPasses::Off,
             keep_console: true,
         }
     }
@@ -158,7 +180,7 @@ impl Settings {
                 self.no_water_light = true;
             }
             Preset::Balanced => {
-                self.lod_metres = None;
+                self.lod_metres = Some(50.0);
                 self.small_cull = None;
                 self.vehicle_lod_bias = None;
                 self.patches = Patches::Low;
@@ -212,6 +234,8 @@ impl Settings {
         flag(self.wave32 == Wave32::Shared, "Wave32Shared");
         flag(self.wave32 == Wave32::Pairs, "Wave32Pairs");
         flag(self.no_water_light, "NoWaterLight");
+        flag(self.no_lamp_shadows, "NoLampShadows");
+        flag(self.no_mirror, "NoMirror");
         flag(self.no_emu_draw, "NoEmuDraw");
         flag(self.no_emu_indirect, "NoEmuIndirect");
         flag(self.mesh_one_pixel, "MeshOnePixel");
@@ -264,6 +288,14 @@ impl Settings {
             AbDetail::Off => {}
             AbDetail::Lod => value("AbDetail", quote("lod")),
             AbDetail::Cull => value("AbDetail", quote("cull")),
+        }
+        match self.ab_passes {
+            AbPasses::Off => {}
+            AbPasses::Shadows => value("AbSkip", quote("lampskin,mirror")),
+            AbPasses::Pixels => {
+                value("AbSkip", quote("lampskin"));
+                a.push("-AbOnePixel".into());
+            }
         }
         let mut more = Vec::new();
         if self.fsr && self.frame_gen {
@@ -338,7 +370,7 @@ mod tests {
     #[test]
     fn the_defaults_are_the_cmd_launchers() {
         let (args, more) = settings().arguments();
-        assert_eq!(args, ["-Exe", r"'E:\Games\X\game.exe'", "-Log", "-ScratchFloor", "-Wave32Shared"]);
+        assert_eq!(args, ["-Exe", r"'E:\Games\X\game.exe'", "-Log", "-ScratchFloor", "-Wave32Shared", "-LodMetres", "50"]);
         assert!(more.is_empty());
         assert_eq!(settings().preset(), Some(Preset::Balanced));
     }
@@ -381,11 +413,24 @@ mod tests {
         s.short_shader_wait = true;
         s.residency_priority = true;
         s.ab_detail = AbDetail::Lod;
+        s.ab_passes = AbPasses::Shadows;
         let joined = s.arguments().0.join(" ");
-        for want in ["-MeshVsSkip", "-MeshIndexed", "-HeapFirstLane", "-ResidencyPriority", "-ShaderWaitMs 8", "-AbDetail 'lod'"] {
+        for want in ["-MeshVsSkip", "-MeshIndexed", "-HeapFirstLane", "-ResidencyPriority", "-ShaderWaitMs 8", "-AbDetail 'lod'", "-AbSkip 'lampskin,mirror'"] {
             assert!(joined.contains(want), "{joined}");
         }
         assert_eq!(s.preset(), Some(Preset::Balanced), "tests are not graphics");
+        s.ab_passes = AbPasses::Pixels;
+        let joined = s.arguments().0.join(" ");
+        assert!(joined.contains("-AbSkip 'lampskin' -AbOnePixel"), "{joined}");
+    }
+
+    #[test]
+    fn lamp_shadows_and_mirror_become_their_switches() {
+        let mut s = settings();
+        s.no_lamp_shadows = true;
+        s.no_mirror = true;
+        let joined = s.arguments().0.join(" ");
+        assert!(joined.contains("-NoLampShadows") && joined.contains("-NoMirror"), "{joined}");
     }
 
     #[test]

@@ -7,6 +7,7 @@ export type Skip = "default" | "clouds" | "balanced" | "none"
 export type Patches = "low" | "lowest" | "none"
 export type Preset = "performance" | "balanced" | "quality"
 export type AbDetail = "off" | "lod" | "cull"
+export type AbPasses = "off" | "shadows" | "pixels"
 
 export interface Settings {
   game_exe: string
@@ -18,6 +19,8 @@ export interface Settings {
   skip: Skip
   lowest: number
   no_water_light: boolean
+  no_lamp_shadows: boolean
+  no_mirror: boolean
   fsr: boolean
   frame_gen: boolean
   fidelityfx_dir: string
@@ -38,6 +41,7 @@ export interface Settings {
   short_shader_wait: boolean
   residency_priority: boolean
   ab_detail: AbDetail
+  ab_passes: AbPasses
   keep_console: boolean
 }
 

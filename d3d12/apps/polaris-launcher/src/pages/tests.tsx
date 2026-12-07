@@ -2,7 +2,7 @@ import { Badge } from "@/components/ui/badge"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Switch } from "@/components/ui/switch"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
-import type { AbDetail, Settings, Wave32 } from "@/lib/api"
+import type { AbDetail, AbPasses, Settings, Wave32 } from "@/lib/api"
 
 type Update = (change: Partial<Settings>) => void
 type Flag = "no_emu_draw" | "no_emu_indirect" | "mesh_one_pixel" | "loop_limit" | "in_place" | "short_lists" | "measure" | "card_timing"
@@ -52,6 +52,12 @@ const AB: Record<AbDetail, string> = {
   cull: "O corte de objetos pequenos troca entre 1 e 16 a cada 20 s, na mesma partida.",
 }
 
+const AB_PASSES: Record<AbPasses, string> = {
+  off: "Desligada.",
+  shadows: "A cada 10 s as sombras de personagens nas lâmpadas, o espelho, os dois ou nenhum saem. Fique parado na cela uns 10 minutos.",
+  pixels: "As sombras nas lâmpadas saem ou ficam, e os desenhos de mesh pintam um pixel ou a tela: diz se custam nos vértices ou nos pixels.",
+}
+
 const FLAGS: { key: Flag; title: string; text: string; slow?: boolean }[] = [
   { key: "no_emu_draw", title: "Sem desenho emulado", text: "A emulação de mesh calcula, mas não desenha." },
   { key: "no_emu_indirect", title: "Sem execuções indiretas", text: "Emulação de mesh ligada, sem as execuções indiretas." },
@@ -65,7 +71,7 @@ const FLAGS: { key: Flag; title: string; text: string; slow?: boolean }[] = [
 
 export function TestsPage({ settings: s, update }: { settings: Settings; update: Update }) {
   const on = FLAGS.filter((f) => s[f.key]).length
-  const trying = TRIALS.filter((t) => s[t.key]).length + (s.ab_detail !== "off" ? 1 : 0)
+  const trying = TRIALS.filter((t) => s[t.key]).length + (s.ab_detail !== "off" ? 1 : 0) + (s.ab_passes !== "off" ? 1 : 0)
   return (
     <div className="space-y-6">
       <Card>
@@ -108,6 +114,23 @@ export function TestsPage({ settings: s, update }: { settings: Settings; update:
               ))}
             </ToggleGroup>
             <p className="text-xs text-muted-foreground">{AB[s.ab_detail]}</p>
+          </div>
+          <div className="space-y-3 pt-3.5">
+            <div className="text-sm font-medium">Comparação A/B de sombras e espelho</div>
+            <ToggleGroup type="single" variant="outline" value={s.ab_passes} onValueChange={(v) => v && update({ ab_passes: v as AbPasses })}>
+              {(
+                [
+                  ["off", "Desligada"],
+                  ["shadows", "Sombras e espelho"],
+                  ["pixels", "Vértices x pixels"],
+                ] as const
+              ).map(([value, label]) => (
+                <ToggleGroupItem key={value} value={value} className="px-4 data-[state=on]:bg-primary data-[state=on]:text-primary-foreground">
+                  {label}
+                </ToggleGroupItem>
+              ))}
+            </ToggleGroup>
+            <p className="text-xs text-muted-foreground">{AB_PASSES[s.ab_passes]}</p>
           </div>
         </CardContent>
       </Card>

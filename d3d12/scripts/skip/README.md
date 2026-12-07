@@ -27,6 +27,8 @@ group out did there:
 | `ao` | ambient occlusion | no gain |
 | `hzb`, `hzbcpu`, `cullprev` | occlusion map, CPU occluder image, previous frame culling | models may vanish: a test, not a setting |
 | `bloodcut`, `blooddecal`, `ptfxhit` | blood decals, hit particles | run on a hit only |
+| `lampskin` | shadows of characters and skinned models in the lamps' maps (polaris-port, RX 580 timing run of 2026-12-07: ~70 of 270 ms) | to measure with `-AbSkip lampskin` |
+| `mirror` | what a mirror shows (polaris-port, same run: ~16 ms in a cell with a mirror) | to measure with `-AbSkip mirror` |
 
 Their "Balanced" preset left out `fog`, `fogvol`, `cloudbake`, `farshadow`, `rt`, `killfx`, `bloodcut`, `blooddecal`
 and `ptfxhit`. The screen probes' `TemporalResolve` must run (the ambient light hangs on it): it is in none of these.

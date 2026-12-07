@@ -1,0 +1,8 @@
+# lampskin: the shadows of characters and other skinned models in the maps of local lights (lamps): their
+# linear depth programs (MS_VS_DepthSkin, MSNC_VS_LinearDepthSkin, MS_VS_LinearDepthPreSkin). In the RX 580's
+# timing run of 2026-12-07 (a cell) some 70 of the card's 270 ms a frame, f0c7efd2aceb2aaa alone 47.
+f0c7efd2aceb2aaa
+685b26d3f28ba636
+94d3b7adff156e18
+b5c15e48df879c61
+9f1f95875944d82a

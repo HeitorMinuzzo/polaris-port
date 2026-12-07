@@ -158,6 +158,8 @@ times each of the game's commands on the card.
 |---|---|
 | `-Lowest 480` | the lowest height of the dynamic resolution (540 by default) |
 | `-NoWaterLight` | leaves out the water's light passes: darker water, less GPU work |
+| `-NoLampShadows` | characters and other skinned models cast no shadow in the lamps' maps (the sun's shadows stay): some 70 of the card's 270 ms a frame in a cell on the RX 580, not yet measured on its own. `Teste-SombrasEspelhoAB.cmd` |
+| `-NoMirror` | mirrors show no characters or objects (some 16 ms there) |
 | `-StreamBound` | copies vertices only up to the next texture: less video memory, but a mistake shows as warped models |
 | `-Fsr` | AMD FSR 3.1 makes the 1080-line picture instead of the game's upscaler (see below) |
 | `-Fsr -FsrFrom 720` | the height FSR starts from: 720 only (the game's FidelityFX path takes 1280x720 and nothing lower; 540 ended the game) |
@@ -177,6 +179,7 @@ times each of the game's commands on the card.
 | `-MeshVsSkip` | a test: the vertex shader of the emulated mesh draws reads nothing for culled triangles, most of a small group's 128 slots (`d3d12/docs/plan-mesh-emulation.md`). `Teste-MeshPulaDescartados.cmd` |
 | `-MeshIndexed` | a test: the emulated mesh draws become indexed draws where the pixel shader needs nothing per triangle, the vertex shader run once a vertex instead of 384 times a group (`d3d12/docs/plan-mesh-emulation.md`, step 3). `Teste-MeshIndexado.cmd` |
 | `-ResidencyPriority` | a test, after larp's `residency.rs`: video memory residency priorities, so a full 8 GB card evicts read-only textures and staging memory before render targets, depth and written buffers. `Teste-PrioridadeVram.cmd` |
+| `-AbOnePixel` | a test, with `-AbSkip`: every mesh draw draws one pixel by turns, so a set's cost splits into its vertices and its pixels. `Teste-SombrasPixelAB.cmd` |
 | `-LodScale` / `-SmallCull` / `-VehicleLodBias` | the same as scale (`S * 950 + 50` m), small-object culling and lower vehicle models, held for the run (off by default, which leaves `-Patches low`'s 0.05, 3.5 and 1.5) |
 | `-MeshPasses 1` | passes of an emulated indirect mesh draw (1 by default; 0 leaves the runtime's 4) |
 | `-Measure` | a diagnostics run: timelines of a few frames, the card's time on the runtime's own lists and on the game's, the runs of mesh draws, and a profile of the runtime's threads, into the log folder (do not read its frame rate) |

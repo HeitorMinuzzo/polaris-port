@@ -31,6 +31,10 @@
 #                 pictures); 'balanced' is that fork's preset (also ground fog, cloud baking, far shadows, blood
 #                 and hit particles); 'none' leaves every pass in.
 #                 For the clouds and the haze outdoors back: -Skip bvhskin,killfx
+# -NoLampShadows  adds the group lampskin to -Skip: characters and other skinned models cast no shadow in the lamps'
+#                 maps (the sun's shadows stay). RX 580 timing run of 2026-12-07 in a cell: some 70 of the card's
+#                 270 ms a frame. Not measured in a run of its own yet (Teste-SombrasEspelhoAB.cmd).
+# -NoMirror       adds the group mirror to -Skip: mirrors show no characters or objects (same run: some 16 ms).
 #                 -TitleHighest   the priority of the title's "highest" job threads (default -1, below normal: on six cores they held
 # every core and the threads the frame waits for stalled; 'as-set' as the title
 #                 sets them).
@@ -123,6 +127,8 @@
 #                 -AbSkip         the same for up to three sets at once, by comma, each its own switch (LEONIDA_SKIP_TRY_A, _B, _C: every
 #                 combination comes in turn, 10 s each): a group of scripts\skip, 'rt' (rt_off_hashes.txt) or one
 # 16-digit shader hash. The log's "A/B phase" lines give each phase's frame and the card's busy time.
+#                 -AbOnePixel     one more switch by turns (LEONIDA_EXP_MESH_ONE_PIXEL): every mesh draw runs its programs but
+#                 draws one pixel. With -AbSkip it tells what a set costs in its vertices against its pixels.
 #                 A timing test: the picture is wrong in the phases that leave something out.
 #                 All of it is a starting point, not a measurement on an RX 580: compare with the F3 panel.
 param(
@@ -161,6 +167,9 @@ param(
     [switch]$CardTiming,
     [switch]$AbRtResolve,
     [string]$AbSkip,
+    [switch]$AbOnePixel,
+    [switch]$NoLampShadows,
+    [switch]$NoMirror,
     [ValidateRange(0, 16)][int]$MeshPasses = 1,
     [switch]$NoWaterLight,
     [switch]$StreamBound,
@@ -236,6 +245,10 @@ if ($AbSkip) {
     $weak.LEONIDA_AB = '10,' + ($names -join ',')
     Write-Host "-AbSkip: $($sets -join ', ') go out and back in turns of 10 s ($($names -join ', ')); the picture is wrong while one is out"
 }
+if ($AbOnePixel) {
+    $weak.LEONIDA_AB = if ($weak.LEONIDA_AB) { $weak.LEONIDA_AB + ',LEONIDA_EXP_MESH_ONE_PIXEL' } else { '10,LEONIDA_EXP_MESH_ONE_PIXEL' }
+    Write-Host '-AbOnePixel: the mesh draws draw one pixel in turns of 10 s (LEONIDA_EXP_MESH_ONE_PIXEL); the picture is wrong then'
+}
 if ($Measure) {
     $logs = Join-Path $env:LOCALAPPDATA 'Leonida\logs'
     New-Item -ItemType Directory -Force $logs | Out-Null
@@ -249,6 +262,11 @@ if ($Measure) {
     Write-Host "-Measure: stay in the world until $([math]::Ceiling(($MeasureAt + 290) / 60)) minutes after the start; files: $out-*"
 }
 if ($Skip -eq 'balanced') { $Skip = 'bvhskin,killfx,fog,spsetup,fogvol,cloudbake,farshadow,bloodcut,blooddecal,ptfxhit' }
+if ($NoLampShadows -or $NoMirror) {
+    if ($Skip -eq 'none') { $Skip = '' }
+    if ($NoLampShadows) { $Skip = ($Skip, 'lampskin' | Where-Object { $_ }) -join ',' }
+    if ($NoMirror) { $Skip = ($Skip, 'mirror' | Where-Object { $_ }) -join ',' }
+}
 if ($Skip -and $Skip -ne 'none') {
     $files = foreach ($group in $Skip -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ }) {
         $file = Join-Path $PSScriptRoot "skip\$group.txt"

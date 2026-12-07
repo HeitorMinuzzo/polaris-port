@@ -1,0 +1,9 @@
+# mirror: what a mirror shows of characters and objects (the MirrorReflection programs). In the RX 580's timing
+# run of 2026-12-07 (a cell with a mirror) some 16 of the card's 270 ms a frame.
+8d2ad25980490a1e
+ff82c85aa7e6000a
+0e2177939d94b68e
+47848d52f85892d8
+36a9c81f635373e5
+1b91c30dc2c8abbf
+b438a839d4502479

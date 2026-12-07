@@ -793,9 +793,28 @@ pub(crate) struct Emulated {
     /// polaris-port (`LEONIDA_MESH_EMU_INDEXED`): drawn indexed, from the indices the compute form
     /// wrote after the slots (`crate::indirect::mesh_emu::indexed`).
     pub(crate) indexed: bool,
+    /// polaris-port: with `LEONIDA_EXP_MESH_NOT_INDEXED` among the `LEONIDA_AB` switches, an indexed
+    /// pipeline's graphics form with the plain vertex shader too (and its root signature, the same as
+    /// the indexed form's), drawn in the phases where the switch is on ([`Self::drawn_indexed`]).
+    pub(crate) plain: Option<(ID3D12PipelineState, ID3D12RootSignature)>,
 }
 
+/// The `LEONIDA_AB` switch that draws the indexed emulated pipelines plain in its phases.
+#[cfg_attr(not(feature = "diagnostics"), allow(dead_code))]
+pub(crate) const NOT_INDEXED_SWITCH: &str = "LEONIDA_EXP_MESH_NOT_INDEXED";
+
 impl Emulated {
+    /// Whether a draw now is indexed: [`Self::indexed`], unless the A/B switch
+    /// ([`NOT_INDEXED_SWITCH`]) is on now and the plain form was made. Taken once a dispatch or
+    /// execution, so that its passes agree.
+    pub(crate) fn drawn_indexed(&self) -> bool {
+        #[cfg(feature = "diagnostics")]
+        if self.plain.is_some() && crate::ab::pick(NOT_INDEXED_SWITCH) == Some(true) {
+            return false;
+        }
+        self.indexed
+    }
+
     /// The bytes a group takes of the output buffer (`crate::indirect::mesh_emu::footprint`).
     pub(crate) fn footprint(&self) -> u32 {
         crate::indirect::mesh_emu::footprint(self.group_bytes, self.max_primitives)
@@ -1354,39 +1373,49 @@ impl HostPipeline {
         .then(|| leonida_shader::emit::mesh_emu_vs_indexed(&emu.layout))
         .flatten();
         let vs = own_vs.as_deref().or(indexed_vs.as_deref()).unwrap_or(&emu.vs);
-        let desc = D3D12_GRAPHICS_PIPELINE_STATE_DESC {
-            // SAFETY: a borrowed pointer the description never releases.
-            pRootSignature: unsafe { std::mem::transmute_copy(&root) },
-            VS: bytecode(vs),
-            PS: ps_code,
-            BlendState: host_blend(&g.blend, &g.targets),
-            SampleMask: g.sample_mask,
-            RasterizerState: host_rasterizer(&g.rasterizer),
-            DepthStencilState: g.depth,
-            PrimitiveTopologyType: D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE,
-            NumRenderTargets: g.targets.NumRenderTargets,
-            RTVFormats: g.targets.RTFormats,
-            DSVFormat: g.depth_format,
-            SampleDesc: g.samples,
-            ..Default::default()
+        let make = |vs: &[u8]| {
+            let desc = D3D12_GRAPHICS_PIPELINE_STATE_DESC {
+                // SAFETY: a borrowed pointer the description never releases.
+                pRootSignature: unsafe { std::mem::transmute_copy(&root) },
+                VS: bytecode(vs),
+                PS: ps_code,
+                BlendState: host_blend(&g.blend, &g.targets),
+                SampleMask: g.sample_mask,
+                RasterizerState: host_rasterizer(&g.rasterizer),
+                DepthStencilState: g.depth,
+                PrimitiveTopologyType: D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE,
+                NumRenderTargets: g.targets.NumRenderTargets,
+                RTVFormats: g.targets.RTFormats,
+                DSVFormat: g.depth_format,
+                SampleDesc: g.samples,
+                ..Default::default()
+            };
+            let state = g.describe();
+            let name = super::library::name("mesh emulated graphics", &root_blob, &[vs, &code_bytes(&ps_code)], &state);
+            let library_name = library.name(&name);
+            let made = if depth_bounds_on(host, g) {
+                graphics_depth_bounds_pipeline(&host.device, &root, &desc, g.depth1(), library_name.as_deref())
+            } else {
+                super::library::pipeline(
+                    library_name.as_deref(),
+                    // SAFETY: the description points at live data.
+                    |library, name| unsafe { library.LoadGraphicsPipeline(name, &desc) },
+                    // SAFETY: as above.
+                    || unsafe { host.device.CreateGraphicsPipelineState(&desc) },
+                )
+            };
+            made.map_err(|e| refused("graphics pipeline", e)).ok()
         };
-        let state = g.describe();
-        let name = super::library::name("mesh emulated graphics", &root_blob, &[vs, &code_bytes(&ps_code)], &state);
-        let library_name = library.name(&name);
-        let made = if depth_bounds_on(host, g) {
-            graphics_depth_bounds_pipeline(&host.device, &root, &desc, g.depth1(), library_name.as_deref())
-        } else {
-            super::library::pipeline(
-                library_name.as_deref(),
-                // SAFETY: the description points at live data.
-                |library, name| unsafe { library.LoadGraphicsPipeline(name, &desc) },
-                // SAFETY: as above.
-                || unsafe { host.device.CreateGraphicsPipelineState(&desc) },
-            )
-        };
-        let pso = made.map_err(|e| refused("graphics pipeline", e)).ok()?;
+        let pso = make(vs)?;
         let indexed = indexed_vs.is_some();
-        tracing::info!(?shaders, max_primitives = emu.max_primitives, group_bytes = emu.group_bytes, indexed, "host mesh pipeline, emulated");
+        // (`LEONIDA_AB=..,LEONIDA_EXP_MESH_NOT_INDEXED`: the plain form too, to draw by turns)
+        #[cfg(feature = "diagnostics")]
+        let plain_wanted = indexed && crate::ab::bit(NOT_INDEXED_SWITCH).is_some();
+        #[cfg(not(feature = "diagnostics"))]
+        let plain_wanted = false;
+        let plain = plain_wanted.then(|| make(&emu.vs)).flatten().map(|pso| (pso, root.clone()));
+        let plain_too = plain.is_some();
+        tracing::info!(?shaders, max_primitives = emu.max_primitives, group_bytes = emu.group_bytes, indexed, plain_too, "host mesh pipeline, emulated");
         crate::host::name(&pso, || format!("{shaders:?} emulated"));
         let name = format!("{shaders:?}");
         Some(HostPipeline {
@@ -1420,6 +1449,7 @@ impl HostPipeline {
                 max_primitives: emu.max_primitives,
                 group_bytes: emu.group_bytes,
                 indexed,
+                plain,
             })),
             name,
         })

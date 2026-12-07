@@ -72,6 +72,13 @@ in the same place says it is faster and the picture is the same.
    indices. Tested: the converter's commands on WARP, and the emulated triangle drawn indexed on WARP and on the
    card (`emit::tests::emulated_mesh_triangles_draw_as_mesh_ones`); dxil.dll takes both shaders. Not run in the game
    yet: watch for missing or stretched geometry, and the count of pipelines with `indexed=true` in the log.
+   **By turns in one run (`LEONIDA_AB=10,LEONIDA_EXP_MESH_NOT_INDEXED`, `-AbIndexed`, `Teste-MeshIndexadoAB.cmd`,
+   2026-12-07).** The separate runs of 2026-12-07 fell in different scenes (3,100 to 5,200 draws a frame), so they
+   could not compare. With the switch among the A/B switches, an indexed pipeline is also made with the plain vertex
+   shader (`pipeline::host::Emulated::plain`, the same root signature), and each dispatch or execution takes its
+   form once (`Emulated::drawn_indexed`): in the switch's phases the plain one is bound over the indexed one
+   (`State::emu_draw`) and drawn from the plain commands. The compute form writes its indices in both phases, so the
+   plain phases pay those writes too: a gain read from them is if anything a little low.
 4. **Merging executions of the same pipeline (only if step 1 says the commands still cost).** Within a run, the
    executions that share a pipeline and differ only in root constants could be one converter dispatch and one
    compute and draw over all their records, the constants read from a table by record. Large, and the runs result

@@ -56,6 +56,7 @@ const AB_PASSES: Record<AbPasses, string> = {
   off: "Desligada.",
   shadows: "A cada 10 s as sombras de personagens nas lâmpadas, o espelho, os dois ou nenhum saem. Fique parado na cela uns 10 minutos.",
   pixels: "As sombras nas lâmpadas saem ou ficam, e os desenhos de mesh pintam um pixel ou a tela: diz se custam nos vértices ou nos pixels.",
+  indexed: "Os desenhos de mesh emulados trocam entre indexado e normal a cada 10 s, no mesmo lugar. Se algo sumir ou esticar em metade do tempo, é o indexado.",
 }
 
 const FLAGS: { key: Flag; title: string; text: string; slow?: boolean }[] = [
@@ -116,13 +117,14 @@ export function TestsPage({ settings: s, update }: { settings: Settings; update:
             <p className="text-xs text-muted-foreground">{AB[s.ab_detail]}</p>
           </div>
           <div className="space-y-3 pt-3.5">
-            <div className="text-sm font-medium">Comparação A/B de sombras e espelho</div>
+            <div className="text-sm font-medium">Comparação A/B de sombras, espelho e mesh</div>
             <ToggleGroup type="single" variant="outline" value={s.ab_passes} onValueChange={(v) => v && update({ ab_passes: v as AbPasses })}>
               {(
                 [
                   ["off", "Desligada"],
                   ["shadows", "Sombras e espelho"],
                   ["pixels", "Vértices x pixels"],
+                  ["indexed", "Mesh indexado"],
                 ] as const
               ).map(([value, label]) => (
                 <ToggleGroupItem key={value} value={value} className="px-4 data-[state=on]:bg-primary data-[state=on]:text-primary-foreground">

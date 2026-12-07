@@ -178,6 +178,7 @@ times each of the game's commands on the card.
 | `-ShaderWaitMs 8` | a test, after larp-amd: a frame waits at most that long for shaders being made (10,000 ms by default), so new things show up a moment later instead of the picture stopping. `Teste-EsperaCurta.cmd` |
 | `-MeshVsSkip` | a test: the vertex shader of the emulated mesh draws reads nothing for culled triangles, most of a small group's 128 slots (`d3d12/docs/plan-mesh-emulation.md`). `Teste-MeshPulaDescartados.cmd` |
 | `-MeshIndexed` | a test: the emulated mesh draws become indexed draws where the pixel shader needs nothing per triangle, the vertex shader run once a vertex instead of 384 times a group (`d3d12/docs/plan-mesh-emulation.md`, step 3). `Teste-MeshIndexado.cmd` |
+| `-AbIndexed` | a test: `-MeshIndexed` by turns in one run, the emulated mesh draws indexed and plain every 10 s (`LEONIDA_EXP_MESH_NOT_INDEXED`). `Teste-MeshIndexadoAB.cmd` |
 | `-ResidencyPriority` | a test, after larp's `residency.rs`: video memory residency priorities, so a full 8 GB card evicts read-only textures and staging memory before render targets, depth and written buffers. `Teste-PrioridadeVram.cmd` |
 | `-AbOnePixel` | a test, with `-AbSkip`: every mesh draw draws one pixel by turns, so a set's cost splits into its vertices and its pixels. `Teste-SombrasPixelAB.cmd` |
 | `-LodScale` / `-SmallCull` / `-VehicleLodBias` | the same as scale (`S * 950 + 50` m), small-object culling and lower vehicle models, held for the run (off by default, which leaves `-Patches low`'s 0.05, 3.5 and 1.5) |

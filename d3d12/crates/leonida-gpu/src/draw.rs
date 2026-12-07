@@ -5413,6 +5413,7 @@ impl State {
         };
         #[cfg(feature = "diagnostics")]
         list.note_op(|| self.op_text(format!("mesh {x} emulated"), false));
+        let indexed = emu.drawn_indexed();
         let mut done = 0;
         while done < x {
             let n = (x - done).min(capacity);
@@ -5420,7 +5421,7 @@ impl State {
             let ran = self.emulated_pass(
                 list,
                 emu,
-                (mode, capacity),
+                (mode, capacity, indexed),
                 set,
                 |l, gpu| {
                     let ctrl = [done, 0, capacity, 0];
@@ -5437,7 +5438,7 @@ impl State {
                     // SAFETY: an open list with the graphics form bound.
                     unsafe {
                         l.SetGraphicsRoot32BitConstants(emu.vs_ctrl(), 4, ctrl.as_ptr().cast(), 0);
-                        if emu.indexed {
+                        if indexed {
                             l.DrawIndexedInstanced(3 * emu.max_primitives * n, 1, 0, 0, 0);
                         } else {
                             l.DrawInstanced(3 * emu.max_primitives, n, 0, 0);
@@ -5505,7 +5506,8 @@ impl State {
         }
         let passes = mesh_emu::passes(max, capacity);
         // (`LEONIDA_MESH_EMU_INDEXED`: the pipeline was made indexed only with its signature)
-        let indexed_signature = if emu.indexed {
+        let indexed = emu.drawn_indexed();
+        let indexed_signature = if indexed {
             let Some(signature) = mesh_emu::indexed_signature() else {
                 return false;
             };
@@ -5563,7 +5565,7 @@ impl State {
             ran = self.emulated_pass(
                 list,
                 emu,
-                (mode, capacity),
+                (mode, capacity, indexed),
                 set,
                 // SAFETY (both): an open list with the form bound; the commands buffer is readable
                 // as arguments and lives as long as the host, as does the output buffer.
@@ -5614,7 +5616,7 @@ impl State {
         &mut self,
         list: &HostList,
         emu: &crate::pipeline::host::Emulated,
-        (mode, capacity): (u8, u32),
+        (mode, capacity, indexed): (u8, u32, bool),
         set: usize,
         compute: impl FnOnce(&ID3D12GraphicsCommandList, u64),
         draw: impl FnOnce(&ID3D12GraphicsCommandList),
@@ -5637,7 +5639,7 @@ impl State {
         // SAFETY: an open list; the buffers live as long as the host.
         unsafe { l.ResourceBarrier(&barriers) };
         list.emu_owe(set, EMU_OUT);
-        self.emu_draw(list, emu, (mode, capacity), *gpu, draw)
+        self.emu_draw(list, emu, (mode, capacity, indexed), *gpu, draw)
     }
 
     /// The compute form of an emulated mesh program bound with the draw's root arguments (the
@@ -5659,7 +5661,7 @@ impl State {
         &mut self,
         list: &HostList,
         emu: &crate::pipeline::host::Emulated,
-        (mode, capacity): (u8, u32),
+        (mode, capacity, indexed): (u8, u32, bool),
         gpu: u64,
         draw: impl FnOnce(&ID3D12GraphicsCommandList),
     ) -> bool {
@@ -5667,6 +5669,18 @@ impl State {
             return false;
         }
         let l = &list.list;
+        // (`LEONIDA_EXP_MESH_NOT_INDEXED` on now: an indexed pipeline's plain form in place of the
+        // one `prepare_for` bound; the root signature is the same, its arguments stay)
+        if emu.indexed
+            && !indexed
+            && let Some((plain, root)) = &emu.plain
+            && self.host_pipeline != plain.as_raw() as usize
+        {
+            // SAFETY: an open list and a live pipeline.
+            unsafe { l.SetPipelineState(plain) };
+            self.host_pipeline = plain.as_raw() as usize;
+            list.bind_pipeline("mesh emulated, plain form", plain, root);
+        }
         self.mesh_scissor(list, true, mode);
         // SAFETY: an open list with the graphics form bound.
         unsafe {
@@ -5674,11 +5688,11 @@ impl State {
             l.IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY(4));
             // polaris-port (`LEONIDA_MESH_EMU_INDEXED`): the indices after the pass's slots; the
             // cache forgets the title's index buffer, set again before its next indexed draw.
-            if emu.indexed {
+            if indexed {
                 l.IASetIndexBuffer(Some(&emu.index_view(gpu, capacity)));
             }
         }
-        if emu.indexed {
+        if indexed {
             self.cache.forget_index();
         }
         if emulated_draw_on() {
@@ -5831,7 +5845,7 @@ impl State {
             self.take_held(held);
             let ctrl = slice.draw_ctrl();
             let drew = computed[i]
-                && self.emu_draw(list, emu, (held.mode, slice.capacity), *gpu, |l| {
+                && self.emu_draw(list, emu, (held.mode, slice.capacity, emu.indexed), *gpu, |l| {
                     // SAFETY: an open list with the graphics form bound; the commands are
                     // readable as arguments.
                     unsafe {

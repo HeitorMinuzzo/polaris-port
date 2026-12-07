@@ -129,6 +129,9 @@
 # 16-digit shader hash. The log's "A/B phase" lines give each phase's frame and the card's busy time.
 #                 -AbOnePixel     one more switch by turns (LEONIDA_EXP_MESH_ONE_PIXEL): every mesh draw runs its programs but
 #                 draws one pixel. With -AbSkip it tells what a set costs in its vertices against its pixels.
+#                 -AbIndexed      -MeshIndexed by turns in one run: the indexed pipelines are made in both forms and every 10 s
+#                 drawn indexed or plain (LEONIDA_EXP_MESH_NOT_INDEXED on: plain). The compute form writes its indices in
+#                 both phases, so the plain ones pay those writes too: a gain seen is if anything a little low.
 #                 A timing test: the picture is wrong in the phases that leave something out.
 #                 All of it is a starting point, not a measurement on an RX 580: compare with the F3 panel.
 param(
@@ -168,6 +171,7 @@ param(
     [switch]$AbRtResolve,
     [string]$AbSkip,
     [switch]$AbOnePixel,
+    [switch]$AbIndexed,
     [switch]$NoLampShadows,
     [switch]$NoMirror,
     [ValidateRange(0, 16)][int]$MeshPasses = 1,
@@ -248,6 +252,11 @@ if ($AbSkip) {
 if ($AbOnePixel) {
     $weak.LEONIDA_AB = if ($weak.LEONIDA_AB) { $weak.LEONIDA_AB + ',LEONIDA_EXP_MESH_ONE_PIXEL' } else { '10,LEONIDA_EXP_MESH_ONE_PIXEL' }
     Write-Host '-AbOnePixel: the mesh draws draw one pixel in turns of 10 s (LEONIDA_EXP_MESH_ONE_PIXEL); the picture is wrong then'
+}
+if ($AbIndexed) {
+    $weak.LEONIDA_MESH_EMU_INDEXED = '1'
+    $weak.LEONIDA_AB = if ($weak.LEONIDA_AB) { $weak.LEONIDA_AB + ',LEONIDA_EXP_MESH_NOT_INDEXED' } else { '10,LEONIDA_EXP_MESH_NOT_INDEXED' }
+    Write-Host '-AbIndexed: the emulated mesh draws go indexed and plain in turns of 10 s (LEONIDA_EXP_MESH_NOT_INDEXED on: plain)'
 }
 if ($Measure) {
     $logs = Join-Path $env:LOCALAPPDATA 'Leonida\logs'

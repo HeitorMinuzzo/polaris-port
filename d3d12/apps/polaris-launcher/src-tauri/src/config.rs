@@ -59,6 +59,8 @@ pub enum AbPasses {
     /// Those shadows with every mesh draw at one pixel by turns: vertices against pixels
     /// (`-AbSkip 'lampskin' -AbOnePixel`).
     Pixels,
+    /// The emulated mesh draws indexed and plain by turns (`-AbIndexed`).
+    Indexed,
 }
 
 /// The three starting points the first page offers.
@@ -296,6 +298,7 @@ impl Settings {
                 value("AbSkip", quote("lampskin"));
                 a.push("-AbOnePixel".into());
             }
+            AbPasses::Indexed => a.push("-AbIndexed".into()),
         }
         let mut more = Vec::new();
         if self.fsr && self.frame_gen {
@@ -422,6 +425,8 @@ mod tests {
         s.ab_passes = AbPasses::Pixels;
         let joined = s.arguments().0.join(" ");
         assert!(joined.contains("-AbSkip 'lampskin' -AbOnePixel"), "{joined}");
+        s.ab_passes = AbPasses::Indexed;
+        assert!(s.arguments().0.contains(&"-AbIndexed".to_string()));
     }
 
     #[test]

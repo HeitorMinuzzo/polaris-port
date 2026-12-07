@@ -7,7 +7,7 @@ export type Skip = "default" | "clouds" | "balanced" | "none"
 export type Patches = "low" | "lowest" | "none"
 export type Preset = "performance" | "balanced" | "quality"
 export type AbDetail = "off" | "lod" | "cull"
-export type AbPasses = "off" | "shadows" | "pixels"
+export type AbPasses = "off" | "shadows" | "pixels" | "indexed"
 
 export interface Settings {
   game_exe: string

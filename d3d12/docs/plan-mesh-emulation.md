@@ -77,4 +77,18 @@ in the same place says it is faster and the picture is the same.
    compute and draw over all their records, the constants read from a table by record. Large, and the runs result
    says the gain is small; last.
 
+## The programs' own counts under emulation (2026-12-07, offline)
+
+`LEONIDA_MESH_COUNTS=1 LEONIDA_WAVE_WHY=1 leonida translate --list` over the 39 mesh programs of the heaviest 60
+commands of the RX 580's timing run of 2026-12-07 (a cell): 32 have a place for their own counts, among them
+`MS_VS_DepthSkin` f0c7efd2aceb2aaa (47 of the card's 270 ms a frame there) and every `LinearDepth`, `CascadeShadows`
+and `PedTransformPreSkin` one; the 7 left at the maxima (M0 made by other than scalar arithmetic) are
+`MS_VS_PedTransformD` 0d9099a35c000feb, `MSNC_VS_PedTransformSkinAlpha` a26422c01dcf5612 and five
+`MSNC_VS_MirrorReflectionPedTransformSkin*`. The translator does not take the counts in the emulated form
+(`lower.rs`: `mesh_counts::on() && !emulate_mesh()`), and they would add little to step 3: an indexed draw shades
+only the vertices its indices name (a culled slot's triangle names the slot's vertex 0 and has no area), and the
+console's lanes past the count already skip their work by their own branches. What the counts would still save is
+the index buffer's length a group (`3 * max_primitives`), which needs a count a group in the draw (compaction):
+only after step 3 is measured in the same place.
+
 What will not be done: more work on barriers between executions (the runs settled it).

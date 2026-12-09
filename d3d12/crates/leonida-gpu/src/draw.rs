@@ -5791,26 +5791,53 @@ impl State {
         mesh_emu::EXECUTIONS[1].fetch_add(run.len() as u64 - u64::from(wait), Ordering::Relaxed);
         mesh_emu::RUNS.fetch_add(1, Ordering::Relaxed);
         let place = |i: usize| i as u64 * mesh_emu::COMMANDS_BYTES;
+        let joined = if mesh_emu::join_on() { joined_jobs(list, run, &forms, &slices) } else { None };
         // SAFETY: an open list; the converter's own root signature and pipeline; the records
-        // read through implicit promotion, as one execution reads them; the commands and output
-        // buffers live as long as the host, in unordered access (`emu_next`).
+        // read through implicit promotion, as one execution reads them (joined: each at its
+        // offset from the run's lowest, all in one buffer, `mesh_emu::jobs`); the commands and
+        // output buffers live as long as the host, in unordered access (`emu_next`); the jobs in
+        // the list's scratch memory until it is reset.
         unsafe {
             if wait {
                 l.ResourceBarrier(&[crate::indirect::full_wait()]);
             }
-            l.SetComputeRootSignature(root);
-            l.SetPipelineState(pso);
-            l.SetComputeRootUnorderedAccessView(4, budget);
-            l.SetComputeRootUnorderedAccessView(5, *gpu);
-            for (i, ((held, (_, emu)), slice)) in run.iter().zip(&forms).zip(&slices).enumerate() {
-                let vertices = 3 * emu.max_primitives;
-                let constants =
-                    [held.max, held.stride, u32::from(held.count.is_some()), slice.capacity, 1, slice.table_at, vertices + 128, vertices];
-                l.SetComputeRoot32BitConstants(0, 8, constants.as_ptr().cast(), 0);
-                l.SetComputeRootShaderResourceView(1, held.args);
-                l.SetComputeRootShaderResourceView(2, held.count.unwrap_or(held.args));
-                l.SetComputeRootUnorderedAccessView(3, *cmds_gpu + place(i));
-                l.Dispatch(1, 1, 1);
+            match joined {
+                Some(((joined_root, joined_pso), base, jobs)) => {
+                    l.SetComputeRootSignature(joined_root);
+                    l.SetPipelineState(joined_pso);
+                    l.SetComputeRoot32BitConstants(0, 8, [0u32; 8].as_ptr().cast(), 0);
+                    l.SetComputeRootShaderResourceView(1, base);
+                    l.SetComputeRootShaderResourceView(2, base);
+                    l.SetComputeRootUnorderedAccessView(3, *cmds_gpu);
+                    l.SetComputeRootUnorderedAccessView(4, budget);
+                    l.SetComputeRootUnorderedAccessView(5, *gpu);
+                    l.SetComputeRootShaderResourceView(6, jobs);
+                    l.Dispatch(run.len() as u32, 1, 1);
+                }
+                None => {
+                    l.SetComputeRootSignature(root);
+                    l.SetPipelineState(pso);
+                    l.SetComputeRootUnorderedAccessView(4, budget);
+                    l.SetComputeRootUnorderedAccessView(5, *gpu);
+                    for (i, ((held, (_, emu)), slice)) in run.iter().zip(&forms).zip(&slices).enumerate() {
+                        let vertices = 3 * emu.max_primitives;
+                        let constants = [
+                            held.max,
+                            held.stride,
+                            u32::from(held.count.is_some()),
+                            slice.capacity,
+                            1,
+                            slice.table_at,
+                            vertices + 128,
+                            vertices,
+                        ];
+                        l.SetComputeRoot32BitConstants(0, 8, constants.as_ptr().cast(), 0);
+                        l.SetComputeRootShaderResourceView(1, held.args);
+                        l.SetComputeRootShaderResourceView(2, held.count.unwrap_or(held.args));
+                        l.SetComputeRootUnorderedAccessView(3, *cmds_gpu + place(i));
+                        l.Dispatch(1, 1, 1);
+                    }
+                }
             }
             let mut barriers = vec![crate::host::transition(cmds, UAV, ARGS), crate::host::uav_barrier(out)];
             barriers.extend(list.emu_owed(1 - set, crate::host::EMU_OUT | crate::host::EMU_CMDS));
@@ -7549,6 +7576,48 @@ fn emulated_draw_on() -> bool {
 fn emulated_indirect_on() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| std::env::var_os("LEONIDA_MESH_EMU_INDIRECT").is_none_or(|v| v != "0"))
+}
+
+/// The joined converter's root signature and pipeline, the address a run's records are read from,
+/// and its jobs written into the list's scratch memory (`crate::indirect::mesh_emu::join_on`): one
+/// job an execution, its commands at its place in the commands buffer. `None` (counted) if the run
+/// cannot go so: its converters then go one by one.
+fn joined_jobs(
+    list: &HostList,
+    run: &[HeldMesh],
+    forms: &[(&HostPipeline, &crate::pipeline::host::Emulated)],
+    slices: &[crate::indirect::mesh_emu::Slice],
+) -> Option<((&'static ID3D12RootSignature, &'static ID3D12PipelineState), u64, u64)> {
+    use crate::indirect::mesh_emu;
+    let made = (|| {
+        let ins: Vec<mesh_emu::JobIn> = run
+            .iter()
+            .zip(forms)
+            .zip(slices)
+            .enumerate()
+            .map(|(i, ((held, (_, emu)), slice))| {
+                Some(mesh_emu::JobIn {
+                    args: held.args,
+                    counted: held.count.is_some(),
+                    stride: held.stride,
+                    max: held.max,
+                    slice: *slice,
+                    vertices: 3 * emu.max_primitives,
+                    cmds_at: u32::try_from(i as u64 * mesh_emu::COMMANDS_BYTES).ok()?,
+                })
+            })
+            .collect::<Option<_>>()?;
+        let (base, jobs) = mesh_emu::jobs(&ins)?;
+        let converter = mesh_emu::joined_converter()?;
+        let bytes = jobs.len() * mesh_emu::JOB_BYTES;
+        let (gpu, data) = list.scratch(bytes as u64)?;
+        // SAFETY: `bytes` of the list's mapped scratch memory, which the card reads only after
+        // the list is submitted.
+        unsafe { std::ptr::copy_nonoverlapping(jobs.as_ptr().cast::<u8>(), data, bytes) };
+        Some((converter, base, gpu))
+    })();
+    mesh_emu::JOINED[usize::from(made.is_none())].fetch_add(1, Ordering::Relaxed);
+    made
 }
 
 /// polaris-port: the groups an output buffer of emulated mesh programs holds of `emu`'s (at

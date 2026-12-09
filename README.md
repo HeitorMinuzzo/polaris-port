@@ -160,6 +160,11 @@ times each of the game's commands on the card.
 | `-NoWaterLight` | leaves out the water's light passes: darker water, less GPU work |
 | `-NoLampShadows` | characters and other skinned models cast no shadow in the lamps' maps (the sun's shadows stay): some 70 of the card's 270 ms a frame in a cell on the RX 580, not yet measured on its own. `Teste-SombrasEspelhoAB.cmd` |
 | `-NoMirror` | mirrors show no characters or objects (some 16 ms there) |
+| `-NoReflections` | leaves out every mirror reflection program, 703 from OnyxLow's list (VIctory runtime, GPL-3), not only the heaviest ones `-NoMirror` cuts |
+| `-Output 1280x720` | the game's output size, 1280x720 or 1664x936 (1080 lines by default): written into its live settings, as OnyxLow runs on an RX 580 (17-19 fps there). `-Lowest` then counts from this height. Experimental here: the interface keeps its own layout size |
+| `-Peds 50` | pedestrians the game spawns, in percent (100 by default; 0 none, mission characters stay). After OnyxLow |
+| `-TrafficMetres 30` | vehicles further than this many metres go sooner (off by default). After OnyxLow |
+| `-TextureMax 1024` | no texture in video memory has a side over this many texels: its largest levels are left out (off by default; OnyxLow's runtime uses 1024). Less video memory and upload, blurrier near textures |
 | `-StreamBound` | copies vertices only up to the next texture: less video memory, but a mistake shows as warped models |
 | `-Fsr` | AMD FSR 3.1 makes the 1080-line picture instead of the game's upscaler (see below) |
 | `-Fsr -FsrFrom 720` | the height FSR starts from: 720 only (the game's FidelityFX path takes 1280x720 and nothing lower; 540 ended the game) |
@@ -253,7 +258,8 @@ This project is a fork and carries on the work of others, under the same license
 - Other forks of VIctory whose findings were ported here (GPL-3.0): VIctory-xmem (the held LOD distance and culling),
   victory-rx580 (the `-Patches low` quality patches) and [larp-amd](https://github.com/iceboerg00/larp-amd), from
   gamingwithhomie's larp (heap indices read once a wave, the short shader wait), and
-  [larp](https://github.com/gamingwithhomie/larp) itself (the video memory residency priorities).
+  [larp](https://github.com/gamingwithhomie/larp) itself (the video memory residency priorities), and OnyxLow with its
+  VIctory runtime (the output size, pedestrian and traffic patches, the mirror reflection list and the texture size limit).
 - [Mesa](https://gitlab.freedesktop.org/mesa/mesa), [LLVM](https://llvm.org/),
   [SPIRV-Tools](https://github.com/KhronosGroup/SPIRV-Tools), [libHttpClient](https://github.com/microsoft/libHttpClient)
   and [rpf9-explorer](https://github.com/breadbbbb/rpf9-explorer), used as references or as third-party code.

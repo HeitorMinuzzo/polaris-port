@@ -1,7 +1,8 @@
 //! polaris-port: indirect mesh executions of a mesh pipeline emulated by a compute and a vertex
 //! shader (`crate::pipeline::host::Emulated`), whose group counts only the GPU knows.
 //!
-//! The converter ([`SOURCE`], one group of 64 threads) reads the title's records (and its count),
+//! The converter ([`SOURCE`], one group of 64 threads; in a run, one group an execution with
+//! [`join_on`]) reads the title's records (and its count),
 //! a thread a record, and lays their groups one after another (a prefix sum over the threads).
 //! That run is cut into passes of as many groups as the output buffer holds (`capacity`); a run
 //! of more groups than the passes hold is cut there. For each group it writes the group's number
@@ -62,20 +63,29 @@ pub(crate) const RUN_MOST: usize = 32;
 const ENTRY: u32 = 4;
 
 pub(crate) const SOURCE: &str = r#"
+#ifdef JOINED
+// The joined form ([`joined_converter`]): a group an execution of a run, each reading its own
+// constants from `jobs` (JOB_BYTES apart), its records at `args_at` bytes past t0 and its commands
+// at `cmds_at` bytes into u0. The root constants are set but not read.
+#define RS "RootConstants(num32BitConstants=8, b0), SRV(t0), SRV(t1), UAV(u0), UAV(u1), UAV(u2), SRV(t2)"
+ByteAddressBuffer jobs : register(t2);
+static const uint JOB_BYTES = 48;
+#else
 #define RS "RootConstants(num32BitConstants=8, b0), SRV(t0), SRV(t1), UAV(u0), UAV(u1), UAV(u2)"
+#endif
 cbuffer Ask : register(b0) {
     // The records the title asks for at most, their stride, whether it gives a count.
-    uint records;
-    uint stride;
-    uint has_count;
+    uint ask_records;
+    uint ask_stride;
+    uint ask_has_count;
     // The groups a pass holds, the passes, and where the table begins in the output buffer.
-    uint capacity;
-    uint passes;
-    uint table_at;
+    uint ask_capacity;
+    uint ask_passes;
+    uint ask_table_at;
     // What a group charges the budget: its threads and vertices.
-    uint group_cost;
+    uint ask_group_cost;
     // 3 x the mesh program's most primitives.
-    uint vertices;
+    uint ask_vertices;
 };
 ByteAddressBuffer args : register(t0);
 ByteAddressBuffer count_buf : register(t1);
@@ -100,7 +110,19 @@ groupshared uint asked;
 groupshared uint refused;
 [RootSignature(RS)]
 [numthreads(64, 1, 1)]
-void main(uint lane : SV_GroupIndex) {
+void main(uint lane : SV_GroupIndex, uint3 group : SV_GroupID) {
+#ifdef JOINED
+    uint4 ask0 = jobs.Load4(group.x * JOB_BYTES);
+    uint4 ask1 = jobs.Load4(group.x * JOB_BYTES + 16);
+    uint2 ask2 = jobs.Load2(group.x * JOB_BYTES + 32);
+    uint records = ask0.x, stride = ask0.y, has_count = ask0.z, capacity = ask0.w;
+    uint passes = ask1.x, table_at = ask1.y, group_cost = ask1.z, vertices = ask1.w;
+    uint args_at = ask2.x, cmds_at = ask2.y;
+#else
+    uint records = ask_records, stride = ask_stride, has_count = ask_has_count, capacity = ask_capacity;
+    uint passes = ask_passes, table_at = ask_table_at, group_cost = ask_group_cost, vertices = ask_vertices;
+    uint args_at = 0, cmds_at = 0;
+#endif
     if (lane == 0) {
         laid = 0;
         largest = 0;
@@ -120,7 +142,7 @@ void main(uint lane : SV_GroupIndex) {
         if (i < n) {
             // The console reads X alone; a record over the most a dispatch runs is a slot the
             // title has not filled (as the clamp has it).
-            x = args.Load(i * stride);
+            x = args.Load(args_at + i * stride);
             if (x > 65535u) {
                 x = 0;
             }
@@ -178,11 +200,11 @@ void main(uint lane : SV_GroupIndex) {
         for (uint p = 0; p < passes; p++) {
             uint lo = p * capacity;
             uint k = total > lo ? min(total - lo, capacity) : 0;
-            cmds.Store3(p * 16, uint3(k, 1, 1));
-            cmds.Store4(DRAWS + p * 16, uint4(vertices, k, 0, 0));
+            cmds.Store3(cmds_at + p * 16, uint3(k, 1, 1));
+            cmds.Store4(cmds_at + DRAWS + p * 16, uint4(vertices, k, 0, 0));
             // The same groups drawn indexed: their indices one after another.
-            cmds.Store4(INDEXED + p * 20, uint4(vertices * k, 1, 0, 0));
-            cmds.Store(INDEXED + p * 20 + 16, 0);
+            cmds.Store4(cmds_at + INDEXED + p * 20, uint4(vertices * k, 1, 0, 0));
+            cmds.Store(cmds_at + INDEXED + p * 20 + 16, 0);
         }
         budget.InterlockedMax(4, largest, was);
         budget.InterlockedAdd(8, asked, was);
@@ -211,6 +233,109 @@ pub(crate) fn converter() -> Option<(&'static ID3D12RootSignature, &'static ID3D
     .as_ref()
     .map(|c| (&c.root, &c.pso))
 }
+
+/// The joined form of the converter ([`SOURCE`] with `JOINED`): one dispatch for a whole run
+/// ([`join_on`]), a group an execution, each reading its constants from a job ([`jobs`]) at the
+/// root view of parameter 6. Made on first use; `None` (the run's converters then go one by one)
+/// if it does not compile.
+pub(crate) fn joined_converter() -> Option<(&'static ID3D12RootSignature, &'static ID3D12PipelineState)> {
+    static MADE: std::sync::OnceLock<Option<super::Clamp>> = std::sync::OnceLock::new();
+    MADE.get_or_init(|| {
+        let made = crate::host::host()
+            .ok_or_else(windows::core::Error::empty)
+            .and_then(|h| super::make_from(&h.device, &joined_source()));
+        made.map_err(|e| tracing::warn!(error = %e, "no joined converter for runs of emulated mesh executions: one converter each"))
+            .ok()
+    })
+    .as_ref()
+    .map(|c| (&c.root, &c.pso))
+}
+
+/// [`SOURCE`] in its joined form.
+pub(crate) fn joined_source() -> String {
+    format!("#define JOINED\n{SOURCE}")
+}
+
+/// Whether a run's converters go as one dispatch of the joined form ([`joined_converter`]) instead
+/// of one dispatch each (`LEONIDA_MESH_EMU_JOIN=1`; off by default, and only with runs,
+/// [`runs_on`]). After the timing runs of victory-rx580 (bymsec, GPL-3.0-or-later), whose
+/// `VICTORY_INDIRECT_WINDOW` clamps a window of the title's mesh records in one pass: the title
+/// draws its emulated mesh executions one record each, some 2,900 a frame on an RX 580, and each
+/// had a converter of its own, a dispatch of one group of 64 threads (on the bench 6.5 of an
+/// execution's 15.8 us, with its barriers; the runs left out the barriers and the frame did not
+/// move). Here the run is known when it is recorded, so nothing is read ahead of the title.
+///
+/// The records are read through one root view at the lowest of the run's record addresses, each
+/// execution at its offset from it ([`jobs`]): a run whose records lie more than [`JOIN_SPAN`]
+/// apart, or that has a count in a buffer, keeps its converters one by one. The groups charge
+/// the list's budget in the card's order rather than the title's: which of a run's executions
+/// runs empty when the budget runs out (some 2^27 vertices and threads a list) may differ.
+/// With `LEONIDA_AB` naming it (diagnostics builds), on and off by turns while the title runs.
+pub(crate) fn join_on() -> bool {
+    if !runs_on() {
+        return false;
+    }
+    #[cfg(feature = "diagnostics")]
+    if let Some(on) = crate::ab::pick("LEONIDA_MESH_EMU_JOIN") {
+        return on;
+    }
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| crate::switch::on("LEONIDA_MESH_EMU_JOIN"))
+}
+
+/// The bytes of a job of the joined converter (the shader's `JOB_BYTES`): `[records, stride,
+/// has_count, capacity, passes, table_at, group_cost, vertices, args_at, cmds_at]`, padded.
+pub(crate) const JOB_BYTES: usize = 48;
+
+/// The farthest apart a joined run's record addresses may lie ([`join_on`]): the title keeps a
+/// run's records 16 or 32 bytes apart in one buffer.
+pub(crate) const JOIN_SPAN: u64 = 1 << 20;
+
+/// One execution of a run as the joined converter takes it: its records' address, stride and
+/// most, whether it has a count in a buffer, its slice of the output buffer, 3 x its program's
+/// most primitives, and where its commands go in the commands buffer.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct JobIn {
+    pub(crate) args: u64,
+    pub(crate) counted: bool,
+    pub(crate) stride: u32,
+    pub(crate) max: u32,
+    pub(crate) slice: Slice,
+    pub(crate) vertices: u32,
+    pub(crate) cmds_at: u32,
+}
+
+/// The joined converter's jobs for a run, one pass each (as runs have them), and the address its
+/// records are read from: `None` if one has a count in a buffer or the records lie more than
+/// [`JOIN_SPAN`] apart.
+pub(crate) fn jobs(run: &[JobIn]) -> Option<(u64, Vec<[u32; JOB_BYTES / 4]>)> {
+    let base = run.iter().map(|j| j.args).min()?;
+    let mut out = Vec::with_capacity(run.len());
+    for j in run {
+        let at = j.args - base;
+        if j.counted || at >= JOIN_SPAN {
+            return None;
+        }
+        let mut job = [0; JOB_BYTES / 4];
+        job[..10].copy_from_slice(&[
+            j.max,
+            j.stride,
+            0,
+            j.slice.capacity,
+            1,
+            j.slice.table_at,
+            j.vertices + 128,
+            j.vertices,
+            at as u32,
+            j.cmds_at,
+        ]);
+        out.push(job);
+    }
+    Some((base, out))
+}
+
+/// Runs whose converters went as one dispatch ([`join_on`]), and those that could not.
+pub(crate) static JOINED: [std::sync::atomic::AtomicU64; 2] = [const { std::sync::atomic::AtomicU64::new(0) }; 2];
 
 /// The command signatures of a pass: a dispatch alone, a draw alone ([`COMMAND`] bytes apart).
 /// Made once for the host, as they name no root signature.
@@ -405,6 +530,13 @@ pub(crate) fn line(frames: f64) {
             "runs of emulated mesh executions recorded phase by phase per frame: {runs:.1}; held executions that did not run: {drops:.1}              (LEONIDA_MESH_EMU_RUNS)"
         );
     }
+    let [joined, apart] = JOINED.each_ref().map(|c| c.swap(0, Relaxed) as f64 / frames);
+    if joined > 0.0 || apart > 0.0 {
+        tracing::info!(
+            "runs per frame whose converters went as one dispatch: {joined:.1}; that kept one each (a count, records far apart): {apart:.1} \
+             (LEONIDA_MESH_EMU_JOIN)"
+        );
+    }
 }
 
 /// `LEONIDA_MESH_EMU_PASSES` (4 without it; 1 to [`MOST_PASSES`]).
@@ -567,5 +699,35 @@ mod tests {
         assert_eq!(layout_for(1 << 30, 4, 1).unwrap().0, 65_535);
         // not one group
         assert_eq!(layout_for(1000, 4096, 1), None);
+    }
+
+    /// polaris-port: a joined run's jobs read each execution's records at its offset from the
+    /// lowest address, in the title's order, one pass each; a count in a buffer or records more
+    /// than `JOIN_SPAN` apart keep the run's converters one by one.
+    #[test]
+    fn joined_jobs_read_each_execution_from_the_lowest_record() {
+        let slice = |first, capacity, table_at| Slice { first, capacity, table_at };
+        let job = |args, slice, cmds_at| JobIn { args, counted: false, stride: 12, max: 1, slice, vertices: 96, cmds_at };
+        let run = [job(0x1_0040, slice(0, 10, 640), 0), job(0x1_0020, slice(11, 5, 1100), 1280)];
+        let (base, made) = jobs(&run).unwrap();
+        assert_eq!(base, 0x1_0020);
+        assert_eq!(made[0][..10], [1, 12, 0, 10, 1, 640, 96 + 128, 96, 0x20, 0]);
+        assert_eq!(made[1][..10], [1, 12, 0, 5, 1, 1100, 96 + 128, 96, 0, 1280]);
+        assert!(made.iter().all(|j| j[10..] == [0, 0]), "the padding");
+        let counted = [run[0], JobIn { counted: true, ..run[1] }];
+        assert_eq!(jobs(&counted), None, "a count in a buffer");
+        let far = [run[0], JobIn { args: 0x1_0040 + JOIN_SPAN, ..run[1] }];
+        assert_eq!(jobs(&far), None, "records far apart");
+        assert_eq!(jobs(&[]), None);
+    }
+
+    /// The joined form keeps the plain form's root parameters 0 to 5 and adds its jobs' view.
+    #[test]
+    fn the_joined_form_adds_one_root_view() {
+        let joined = joined_source();
+        assert!(joined.starts_with("#define JOINED\n"));
+        assert!(SOURCE.contains("UAV(u2), SRV(t2)\""));
+        assert!(SOURCE.contains("static const uint JOB_BYTES = 48;"));
+        assert_eq!(JOB_BYTES, 48);
     }
 }

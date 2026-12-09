@@ -21,6 +21,11 @@ export interface Settings {
   no_water_light: boolean
   no_lamp_shadows: boolean
   no_mirror: boolean
+  no_reflections: boolean
+  output: number
+  peds: number
+  traffic_metres: number
+  texture_max: number
   fsr: boolean
   frame_gen: boolean
   fidelityfx_dir: string

@@ -2746,6 +2746,102 @@ float4 main(uint v : SV_VertexID, uint i : SV_InstanceID) : SV_Position {
         assert_eq!(table, [0, 1, 2, 0, 1, 0xEEEE_EEEE]);
     }
 
+    /// polaris-port: a run's converters as one dispatch of the joined form (`mesh_emu::join_on`),
+    /// on WARP, against the same run's converters one by one: the same commands at each
+    /// execution's place, the same tables in each slice, the same budget. Three executions with
+    /// their records in one buffer, not in address order: 3 and 2 groups (two records), 5, and a
+    /// slot never filled (none).
+    #[test]
+    fn warp_joined_converter_matches_one_by_one() {
+        let Some(mut warp) = WarpHarness::new() else {
+            return;
+        };
+        let plain = make_from(&warp.device, mesh_emu::SOURCE).expect("the converter must compile on WARP");
+        let joined = make_from(&warp.device, &mesh_emu::joined_source()).expect("the joined converter must compile on WARP");
+        const OUT: u64 = 4096;
+        const VERTICES: u32 = 96;
+        // (offset of its records, their stride, how many)
+        let execs: [(u64, u32, u32); 3] = [(0x40, 12, 2), (0x00, 12, 1), (0x80, 16, 1)];
+        let (_args, args_ptr, args_gpu) = warp.shared_buffer(256);
+        let words: [(u64, [u32; 3]); 4] = [(0x40, [3, 1, 1]), (0x4c, [2, 1, 1]), (0x00, [5, 1, 1]), (0x80, [70_000, 1, 1])];
+        let slices = mesh_emu::slices(OUT, &execs.map(|(_, _, max)| (64, max))).expect("the run must fit");
+        let cmds_bytes = execs.len() as u64 * mesh_emu::COMMANDS_BYTES;
+        let place = |i: usize| i as u64 * mesh_emu::COMMANDS_BYTES;
+        let ins: Vec<mesh_emu::JobIn> = execs
+            .iter()
+            .zip(&slices)
+            .enumerate()
+            .map(|(i, (&(at, stride, max), &slice))| mesh_emu::JobIn {
+                args: args_gpu + at,
+                counted: false,
+                stride,
+                max,
+                slice,
+                vertices: VERTICES,
+                cmds_at: place(i) as u32,
+            })
+            .collect();
+        let (base, jobs) = mesh_emu::jobs(&ins).expect("one buffer, no count");
+        let (_jobs, jobs_ptr, jobs_gpu) = warp.shared_buffer((jobs.len() * mesh_emu::JOB_BYTES) as u64);
+        // Each side: its commands, its budget, its output buffer (the tables).
+        let side = || (warp.shared_buffer(cmds_bytes), warp.shared_buffer(256), warp.shared_buffer(OUT));
+        let (a, b) = (side(), side());
+        // SAFETY: mapped buffers of these sizes, which the GPU does not use yet.
+        unsafe {
+            for (at, record) in words {
+                std::ptr::copy_nonoverlapping(record.as_ptr().cast::<u8>(), args_ptr.add(at as usize), 12);
+            }
+            std::ptr::copy_nonoverlapping(jobs.as_ptr().cast::<u8>(), jobs_ptr, jobs.len() * mesh_emu::JOB_BYTES);
+            for s in [&a, &b] {
+                std::ptr::write_bytes(s.0.1, 0xEE, cmds_bytes as usize);
+                std::ptr::write_bytes(s.1.1, 0, 256);
+                std::ptr::write_bytes(s.2.1, 0xEE, OUT as usize);
+            }
+        }
+        // SAFETY: an open list of our own; the buffers live through the wait.
+        unsafe {
+            let l = &warp.list;
+            l.SetComputeRootSignature(&joined.root);
+            l.SetPipelineState(&joined.pso);
+            l.SetComputeRoot32BitConstants(0, 8, [0u32; 8].as_ptr().cast(), 0);
+            l.SetComputeRootShaderResourceView(1, base);
+            l.SetComputeRootShaderResourceView(2, base);
+            l.SetComputeRootUnorderedAccessView(3, a.0.2);
+            l.SetComputeRootUnorderedAccessView(4, a.1.2);
+            l.SetComputeRootUnorderedAccessView(5, a.2.2);
+            l.SetComputeRootShaderResourceView(6, jobs_gpu);
+            l.Dispatch(execs.len() as u32, 1, 1);
+            l.SetComputeRootSignature(&plain.root);
+            l.SetPipelineState(&plain.pso);
+            l.SetComputeRootUnorderedAccessView(4, b.1.2);
+            l.SetComputeRootUnorderedAccessView(5, b.2.2);
+            for (i, (&(at, stride, max), slice)) in execs.iter().zip(&slices).enumerate() {
+                let constants = [max, stride, 0, slice.capacity, 1, slice.table_at, VERTICES + 128, VERTICES];
+                l.SetComputeRoot32BitConstants(0, 8, constants.as_ptr().cast(), 0);
+                l.SetComputeRootShaderResourceView(1, args_gpu + at);
+                l.SetComputeRootShaderResourceView(2, args_gpu + at);
+                l.SetComputeRootUnorderedAccessView(3, b.0.2 + place(i));
+                l.Dispatch(1, 1, 1);
+            }
+        }
+        warp.submit_and_wait();
+        // SAFETY: inside the mapped buffers, which the GPU is done with.
+        let bytes = |ptr: *mut u8, len: u64| unsafe { std::slice::from_raw_parts(ptr, len as usize).to_vec() };
+        let word = |ptr: *mut u8, at: u64| unsafe { ptr.add(at as usize).cast::<u32>().read() };
+        assert_eq!(bytes(a.0.1, cmds_bytes), bytes(b.0.1, cmds_bytes), "the commands");
+        assert_eq!(bytes(a.1.1, 16), bytes(b.1.1, 16), "the budget");
+        assert_eq!(bytes(a.2.1, OUT), bytes(b.2.1, OUT), "the tables");
+        // And what they are: each execution's dispatch and draw at its place, its table in its slice.
+        let dispatch = |i: usize| [0, 1, 2].map(|w| word(a.0.1, place(i) + 4 * w));
+        assert_eq!([dispatch(0), dispatch(1), dispatch(2)], [[5, 1, 1], [5, 1, 1], [0, 1, 1]]);
+        let draw = |i: usize| [0, 1].map(|w| word(a.0.1, place(i) + u64::from(mesh_emu::DRAWS) + 4 * w));
+        assert_eq!([draw(0), draw(1), draw(2)], [[VERTICES, 5], [VERTICES, 5], [VERTICES, 0]]);
+        let table = |i: usize, n: u64| (0..n).map(|e| word(a.2.1, u64::from(slices[i].table_at) + 4 * e)).collect::<Vec<_>>();
+        assert_eq!(table(0, 5), [0, 1, 2, 0, 1]);
+        assert_eq!(table(1, 5), [0, 1, 2, 3, 4]);
+        assert_eq!([0, 1, 2, 3].map(|w| word(a.1.1, 4 * w)), [10 * (VERTICES + 128), 5, 10, 0]);
+    }
+
     /// WARP D3D12 execution test proving:
     /// (a) `countBuffer` with a small count (`3`) and `4,093` garbage tail slots
     ///     (`max = 4096`) does NOT blow `BUDGET` or zero valid dispatches in

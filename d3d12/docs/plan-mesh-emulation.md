@@ -99,3 +99,19 @@ the index buffer's length a group (`3 * max_primitives`), which needs a count a 
 only after step 3 is measured in the same place.
 
 What will not be done: more work on barriers between executions (the runs settled it).
+
+## A run's converters as one dispatch (2026-12-07, `LEONIDA_MESH_EMU_JOIN`, `-MeshJoin` / `-AbJoin`)
+
+After victory-rx580 (bymsec, GPL-3.0-or-later): its `VICTORY_INDIRECT_WINDOW` clamps a window of the title's mesh
+records in one pass instead of one pass a record, and that fork reports 52.8-58.8 ms a frame at 720p and
+2,500-3,500 draws on an RX 580 (its `FPS_WAVE_LOG.md`, run 4; another scene and resolution, not comparable as it is).
+The runs above left out the barriers but kept a converter dispatch (one group of 64 threads) for each execution.
+With the switch (on top of runs), a run's converters are one dispatch of the converter's joined form
+(`mesh_emu::joined_converter`), a group an execution, each reading its constants from a job in the list's scratch
+memory (`mesh_emu::jobs`) and its records at its offset from the run's lowest record address. Nothing is read ahead
+of the title: the run is known when it is recorded, unlike that fork's window. A run with a count in a buffer, or
+records more than 1 MiB apart, keeps its converters one by one; the log line "runs per frame whose converters went
+as one dispatch" counts both. Tested on WARP against the converters one by one (`indirect::tests::
+warp_joined_converter_matches_one_by_one`: the same commands, tables and budget; it fails when the shader ignores an
+execution's offset). Not measured in the game yet: `scripts/rx580/Teste-MeshJuntoAB.cmd` (joined and one by one by
+turns of 10 s in one run, with the `cableshadow` group by turns too).

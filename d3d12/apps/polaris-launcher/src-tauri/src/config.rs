@@ -96,6 +96,16 @@ pub struct Settings {
     pub no_lamp_shadows: bool,
     /// Mirrors show no characters or objects (`-NoMirror`): some 16 ms there.
     pub no_mirror: bool,
+    /// Every mirror reflection program left out, 703 from OnyxLow's list (`-NoReflections`).
+    pub no_reflections: bool,
+    /// The title's output height: 720 or 936 (`-Output 1280x720`, `1664x936`); 0 its own 1080.
+    pub output: u32,
+    /// Pedestrians the title makes, in percent (`-Peds`; 100: as it ships).
+    pub peds: u32,
+    /// Vehicles further than this go sooner, in metres (`-TrafficMetres`; 0: as it ships).
+    pub traffic_metres: u32,
+    /// The largest side of a texture in video memory (`-TextureMax`; 0: no limit).
+    pub texture_max: u32,
     pub fsr: bool,
     pub frame_gen: bool,
     pub fidelityfx_dir: String,
@@ -142,6 +152,11 @@ impl Default for Settings {
             no_water_light: false,
             no_lamp_shadows: false,
             no_mirror: false,
+            no_reflections: false,
+            output: 0,
+            peds: 100,
+            traffic_metres: 0,
+            texture_max: 0,
             fsr: false,
             frame_gen: false,
             fidelityfx_dir: String::new(),
@@ -238,6 +253,7 @@ impl Settings {
         flag(self.no_water_light, "NoWaterLight");
         flag(self.no_lamp_shadows, "NoLampShadows");
         flag(self.no_mirror, "NoMirror");
+        flag(self.no_reflections, "NoReflections");
         flag(self.no_emu_draw, "NoEmuDraw");
         flag(self.no_emu_indirect, "NoEmuIndirect");
         flag(self.mesh_one_pixel, "MeshOnePixel");
@@ -276,6 +292,20 @@ impl Settings {
         }
         if self.fsr && !self.fidelityfx_dir.trim().is_empty() {
             value("FidelityFxDir", quote(self.fidelityfx_dir.trim()));
+        }
+        match self.output {
+            720 => value("Output", quote("1280x720")),
+            936 => value("Output", quote("1664x936")),
+            _ => {}
+        }
+        if self.peds < 100 {
+            value("Peds", self.peds.to_string());
+        }
+        if self.traffic_metres > 0 {
+            value("TrafficMetres", self.traffic_metres.min(1000).to_string());
+        }
+        if self.texture_max > 0 {
+            value("TextureMax", self.texture_max.min(16384).to_string());
         }
         if self.loop_limit {
             value("LoopLimit", "4096".into());
@@ -436,6 +466,26 @@ mod tests {
         s.no_mirror = true;
         let joined = s.arguments().0.join(" ");
         assert!(joined.contains("-NoLampShadows") && joined.contains("-NoMirror"), "{joined}");
+    }
+
+    #[test]
+    fn onyxlow_options_become_their_switches() {
+        let mut s = settings();
+        let joined = s.arguments().0.join(" ");
+        for off in ["-NoReflections", "-Output", "-Peds", "-TrafficMetres", "-TextureMax"] {
+            assert!(!joined.contains(off), "off by default: {joined}");
+        }
+        s.no_reflections = true;
+        s.output = 720;
+        s.peds = 50;
+        s.traffic_metres = 30;
+        s.texture_max = 1024;
+        let joined = s.arguments().0.join(" ");
+        for want in ["-NoReflections", "-Output '1280x720'", "-Peds 50", "-TrafficMetres 30", "-TextureMax 1024"] {
+            assert!(joined.contains(want), "{joined}");
+        }
+        s.output = 936;
+        assert!(s.arguments().0.join(" ").contains("-Output '1664x936'"));
     }
 
     #[test]

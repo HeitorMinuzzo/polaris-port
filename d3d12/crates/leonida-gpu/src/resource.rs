@@ -1429,12 +1429,41 @@ pub(crate) fn read_from(layout: &leonida_formats::texture::Layout, first: u32) -
     if layout.bytes_from(first) < layout.size { first } else { 0 }
 }
 
+/// `LEONIDA_TEXTURE_MAX`: the largest side, in texels, of a host copy of a
+/// placed texture ([`held_only`]); 0 or unset: no limit. After VIctory's
+/// `VICTORY_TEXTURE_MAX` (OnyxLow, GPL-3): less video memory and fewer bytes
+/// uploaded, for blurrier near textures.
+#[cfg(windows)]
+fn texture_max() -> u64 {
+    static MAX: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+    *MAX.get_or_init(|| {
+        std::env::var("LEONIDA_TEXTURE_MAX").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(0)
+    })
+}
+
+/// The levels to leave out of a `width` x `height` texture of `mips` levels
+/// so that no side of the first one kept is over `max` (0: none); the last
+/// level is always kept.
+#[cfg(any(windows, test))]
+pub(crate) fn capped_levels(width: u64, height: u32, mips: u16, max: u64) -> u32 {
+    if max == 0 {
+        return 0;
+    }
+    let last = u32::from(mips.max(1)) - 1;
+    let mut skip = 0;
+    while skip < last && ((width >> skip) > max || (u64::from(height) >> skip) > max) {
+        skip += 1;
+    }
+    skip
+}
+
 /// The level a host copy begins at for views that start at `first`: one the
 /// host can have as a texture's level 0 ([`read_from`]; block-compressed
 /// formats in whole blocks).
 #[cfg(windows)]
 fn base_level(desc: &ResourceDesc, first: u32) -> u32 {
     const TEXTURE_2D: u32 = 3;
+    let first = first.max(capped_levels(desc.width, desc.height, desc.mip_levels, texture_max()));
     if first == 0
         || !fills(desc)
         || desc.dimension != TEXTURE_2D
@@ -2028,9 +2057,9 @@ fn hosted(this: This, make: bool) -> Option<Made> {
             let wanted = r.host.wanted.load(Relaxed);
             let viewed = crate::descriptor::host::first_viewed(r.data() as u64).unwrap_or(u32::MAX);
             let first = wanted.min(viewed);
-            if first != u32::MAX {
-                base = base_level(&r.desc, first);
-            }
+            // Not viewed yet: from level 0, or the limit's
+            // (`LEONIDA_TEXTURE_MAX`).
+            base = base_level(&r.desc, if first == u32::MAX { 0 } else { first });
         }
         let made_texture = match texture {
             Some(texture) => Ok((texture, false, None)),
@@ -4322,6 +4351,21 @@ mod idle_rank_tests {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn texture_max_leaves_out_the_levels_over_the_limit() {
+        use super::capped_levels;
+        // No limit, or none over it.
+        assert_eq!(capped_levels(4096, 4096, 13, 0), 0);
+        assert_eq!(capped_levels(1024, 512, 11, 1024), 0);
+        // The longer side decides.
+        assert_eq!(capped_levels(4096, 1024, 13, 1024), 2);
+        assert_eq!(capped_levels(1024, 4096, 13, 512), 3);
+        assert_eq!(capped_levels(2048, 2048, 12, 256), 3);
+        // The last level is always kept.
+        assert_eq!(capped_levels(4096, 4096, 3, 256), 2);
+        assert_eq!(capped_levels(4096, 4096, 1, 256), 0);
+    }
+
     #[test]
     fn idle_sweep_restarts_past_the_last_texture() {
         let mut all = std::collections::BTreeSet::from([1usize, 3, 5, 7]);

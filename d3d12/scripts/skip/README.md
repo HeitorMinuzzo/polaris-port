@@ -29,6 +29,8 @@ group out did there:
 | `bloodcut`, `blooddecal`, `ptfxhit` | blood decals, hit particles | run on a hit only |
 | `lampskin` | shadows of characters and skinned models in the lamps' maps (polaris-port, RX 580 timing run of 2026-12-07: ~70 of 270 ms) | to measure with `-AbSkip lampskin` |
 | `mirror` | what a mirror shows (polaris-port, same run: ~16 ms in a cell with a mirror) | to measure with `-AbSkip mirror` |
+| `mirrorall` | every MirrorReflection program, 703 (from OnyxLow's `reflection-shaders.txt`, VIctory runtime, GPL-3) | mirrors show nothing of characters and objects; `play-polaris.ps1 -NoReflections` |
+| `cableshadow` | shadows of power lines, in the sun's cascades and the lamps' maps; the cables stay (from victory-rx580, bymsec: 1.65 ms there) | to measure with `-AbSkip cableshadow` |
 
 Their "Balanced" preset left out `fog`, `fogvol`, `cloudbake`, `farshadow`, `rt`, `killfx`, `bloodcut`, `blooddecal`
 and `ptfxhit`. The screen probes' `TemporalResolve` must run (the ambient light hangs on it): it is in none of these.

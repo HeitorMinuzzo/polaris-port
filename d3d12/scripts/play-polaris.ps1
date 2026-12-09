@@ -35,6 +35,18 @@
 #                 maps (the sun's shadows stay). RX 580 timing run of 2026-12-07 in a cell: some 70 of the card's
 #                 270 ms a frame. Not measured in a run of its own yet (Teste-SombrasEspelhoAB.cmd).
 # -NoMirror       adds the group mirror to -Skip: mirrors show no characters or objects (same run: some 16 ms).
+# -NoReflections  adds the groups mirror and mirrorall to -Skip: every MirrorReflection program, 703 of them, from
+#                 OnyxLow's list (its "noreflex"; VIctory runtime, GPL-3). Mirrors show nothing of characters and objects.
+# -Output WxH     the title's output size, 1280x720 or 1664x936 (off: 1080 lines on the Series S profile): the size
+#                 written into its live settings where it applies them, and its check of what is left of the scanout
+#                 buffers' pool jumped over (both LEONIDA_PATCH, from VIctory's resolution.rs, as OnyxLow runs at
+#                 1280x720: 17-19 fps there on an RX 580). -Lowest stays a height: its scale is of this output. The UI
+#                 keeps its own layout size (not measured here).
+# -Peds P         pedestrians the title makes, in percent (100: off): its density read times P/100 (LEONIDA_PATCH, from
+#                 OnyxLow). 0: none of its own; mission characters stay.
+# -TrafficMetres M vehicles further than M metres go sooner (0: off; OnyxLow recommends 30): LEONIDA_PATCH, from OnyxLow.
+# -TextureMax N   LEONIDA_TEXTURE_MAX: no side of a placed texture's host copy over N texels (0: off; OnyxLow's runtime
+#                 1024 by default): its larger levels are left out. Less video memory and upload, blurrier near textures.
 #                 -TitleHighest   the priority of the title's "highest" job threads (default -1, below normal: on six cores they held
 # every core and the threads the frame waits for stalled; 'as-set' as the title
 #                 sets them).
@@ -132,6 +144,10 @@
 #                 -AbIndexed      -MeshIndexed by turns in one run: the indexed pipelines are made in both forms and every 10 s
 #                 drawn indexed or plain (LEONIDA_EXP_MESH_NOT_INDEXED on: plain). The compute form writes its indices in
 #                 both phases, so the plain ones pay those writes too: a gain seen is if anything a little low.
+# -MeshJoin       LEONIDA_MESH_EMU_RUNS=1 with LEONIDA_MESH_EMU_JOIN=1 (a test, after victory-rx580's indirect window):
+#                 the emulated mesh executions that follow one another are recorded as runs, and each run's converters
+#                 go as one dispatch instead of one each (some 2,900 a frame). Needs -MeshPasses 1, no -MeshIndexed.
+#                 -AbJoin         the same by turns in one run: runs always, their converters joined and one by one every 10 s.
 #                 A timing test: the picture is wrong in the phases that leave something out.
 #                 All of it is a starting point, not a measurement on an RX 580: compare with the F3 panel.
 param(
@@ -172,8 +188,15 @@ param(
     [string]$AbSkip,
     [switch]$AbOnePixel,
     [switch]$AbIndexed,
+    [switch]$MeshJoin,
+    [switch]$AbJoin,
     [switch]$NoLampShadows,
     [switch]$NoMirror,
+    [switch]$NoReflections,
+    [ValidateSet('', '1280x720', '1664x936')][string]$Output = '',
+    [ValidateRange(0, 100)][int]$Peds = 100,
+    [ValidateRange(0, 1000)][int]$TrafficMetres = 0,
+    [ValidateRange(0, 16384)][int]$TextureMax = 0,
     [ValidateRange(0, 16)][int]$MeshPasses = 1,
     [switch]$NoWaterLight,
     [switch]$StreamBound,
@@ -258,6 +281,15 @@ if ($AbIndexed) {
     $weak.LEONIDA_AB = if ($weak.LEONIDA_AB) { $weak.LEONIDA_AB + ',LEONIDA_EXP_MESH_NOT_INDEXED' } else { '10,LEONIDA_EXP_MESH_NOT_INDEXED' }
     Write-Host '-AbIndexed: the emulated mesh draws go indexed and plain in turns of 10 s (LEONIDA_EXP_MESH_NOT_INDEXED on: plain)'
 }
+if ($MeshJoin -or $AbJoin) {
+    if ($MeshIndexed -or $AbIndexed -or $MeshPasses -ne 1) { Write-Host '-MeshJoin/-AbJoin: runs need -MeshPasses 1 and no -MeshIndexed/-AbIndexed'; return }
+    $weak.LEONIDA_MESH_EMU_RUNS = '1'
+    if ($MeshJoin) { $weak.LEONIDA_MESH_EMU_JOIN = '1' }
+}
+if ($AbJoin) {
+    $weak.LEONIDA_AB = if ($weak.LEONIDA_AB) { $weak.LEONIDA_AB + ',LEONIDA_MESH_EMU_JOIN' } else { '10,LEONIDA_MESH_EMU_JOIN' }
+    Write-Host '-AbJoin: the converters of each run of emulated mesh executions go as one dispatch and one by one in turns of 10 s (LEONIDA_MESH_EMU_JOIN)'
+}
 if ($Measure) {
     $logs = Join-Path $env:LOCALAPPDATA 'Leonida\logs'
     New-Item -ItemType Directory -Force $logs | Out-Null
@@ -271,10 +303,11 @@ if ($Measure) {
     Write-Host "-Measure: stay in the world until $([math]::Ceiling(($MeasureAt + 290) / 60)) minutes after the start; files: $out-*"
 }
 if ($Skip -eq 'balanced') { $Skip = 'bvhskin,killfx,fog,spsetup,fogvol,cloudbake,farshadow,bloodcut,blooddecal,ptfxhit' }
-if ($NoLampShadows -or $NoMirror) {
+if ($NoLampShadows -or $NoMirror -or $NoReflections) {
     if ($Skip -eq 'none') { $Skip = '' }
     if ($NoLampShadows) { $Skip = ($Skip, 'lampskin' | Where-Object { $_ }) -join ',' }
-    if ($NoMirror) { $Skip = ($Skip, 'mirror' | Where-Object { $_ }) -join ',' }
+    if ($NoMirror -or $NoReflections) { $Skip = ($Skip, 'mirror' | Where-Object { $_ }) -join ',' }
+    if ($NoReflections) { $Skip = ($Skip, 'mirrorall' | Where-Object { $_ }) -join ',' }
 }
 if ($Skip -and $Skip -ne 'none') {
     $files = foreach ($group in $Skip -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ }) {
@@ -283,9 +316,11 @@ if ($Skip -and $Skip -ne 'none') {
     }
     $weak.LEONIDA_SKIP_FILE = $files -join ';'
 }
+if ($TextureMax -gt 0) { $weak.LEONIDA_TEXTURE_MAX = "$TextureMax" }
+$patch = @()
 if ($Patches -ne 'none') {
     # rva=new:expected (1.0.2.1). The first one is set, which notes no reason for it.
-    $patch = @(
+    $patch += @(
         '0x28d0d60=31c0c3:ffc9f7c1f7ffffff0f94c0c3',
         # volumetrics 128, LOD scale 0.05, small object cull 3.5, vehicle LOD bias 1.5
         '0x1c9bea0=31c085c9b980000000c605c48b8b0601909090c4e279f7c9890582578b0683c007890d61578b0689055f578b06c3:31c085c9b980000000c605c48b8b06010f9fc0c4e279f7c9890582578b0683c007890d61578b0689055f578b06c3',
@@ -330,8 +365,36 @@ if ($Patches -ne 'none') {
             '0x2243775=31c99090909090:837e68030f9dc1'
         )
     }
-    $weak.LEONIDA_PATCH = $patch -join ','
 }
+# Little-endian hex of a 32-bit float or integer, as the patches hold them.
+function Get-LeHex($value) { ([BitConverter]::GetBytes($value) | ForEach-Object { $_.ToString('x2') }) -join '' }
+if ($Output) {
+    # VIctory's resolution.rs (OnyxLow): +0x224352b writes the size into the live settings (+0x204/+0x208) and hands
+    # it to the screen size setter (+0x2478130), +0xd8c3a0 when the height changed; +0x247af25's int3 for a scanout
+    # pool not used up but for 2 MB is jumped over. The title's own mode list has both sizes.
+    $w, $h = $Output -split 'x' | ForEach-Object { [uint32]$_ }
+    $patch += @(
+        ('0x224352b=b8' + (Get-LeHex $w) + '898604020000bf' + (Get-LeHex $h) +
+            '89be080200008b2d8903700889c189fae8e04b230039fd7414b101e8458eb4feeb0bcccccccccccccccccccccc' +
+            ':8b0d9b0370088b860402000039c1750d8b9608020000e8ea4b2300eb208bbe080200008b2d7c03700889c189fae8d34b230039fd7407b101e8388eb4fe'),
+        '0x247af25=483dffff1f00eb01:483dffff1f007601cc'
+    )
+    # -Lowest is a height of this output, not of the 1080 lines play-nvidia.ps1 counts it of.
+    if (-not $Fsr) { $weak.LEONIDA_RENDER_SCALE_MIN = ([math]::Min([double]1, [double]$Lowest / $h)).ToString('0.####', [Globalization.CultureInfo]::InvariantCulture) }
+}
+if ($Peds -lt 100) {
+    # OnyxLow: the density getter at +0x4ed4f00 (a load times a scale, then ret and padding) times one more constant
+    # after its ret.
+    $patch += '0x4ed4f00=c5fa10057809f001c5fa59056009f001c5fa590504000000c3909090' + (Get-LeHex ([single]($Peds / 100))) +
+        ':c5fa10057809f001c5fa59056009f001c3' + ('cc' * 15)
+}
+if ($TrafficMetres -gt 0) {
+    # OnyxLow: the squared distance vehicles are kept to, a constant in padding at +0x55e6b15 (one step over M*M), and
+    # the load at +0x31130c1 pointed at it.
+    $bits = [BitConverter]::ToInt32([BitConverter]::GetBytes([single]($TrafficMetres * $TrafficMetres)), 0) + 1
+    $patch += @(('0x55e6b15=' + (Get-LeHex ([int32]$bits)) + ':cccccccc'), '0x31130c1=c57a101d4c3a4d02:c57a101dd77d0403')
+}
+if ($patch) { $weak.LEONIDA_PATCH = $patch -join ',' }
 # (play-nvidia.ps1 reads this one from the environment, and keeps it for the restart from F1.)
 if ($NoWaterLight) { $env:LEONIDA_WATER_TRANSMISSION = '0' }
 if ($Fsr) {

@@ -125,6 +125,61 @@ export function GraphicsPage({ settings: s, update }: { settings: Settings; upda
           <Row title="Reflexo nos espelhos" text="Desligado, espelhos não mostram personagens nem objetos (~6% da placa na cela).">
             <Switch checked={!s.no_mirror} onCheckedChange={(on) => update({ no_mirror: !on })} />
           </Row>
+          <Row title="Todos os reflexos de espelho" text="Desligado, corta os 703 programas de reflexo de espelho (lista do OnyxLow), não só os mais pesados.">
+            <Switch checked={!s.no_reflections} onCheckedChange={(on) => update({ no_reflections: !on })} />
+          </Row>
+          <Row title="Resolução de saída" text="Tamanho da imagem final. 720p é o que o OnyxLow usa na RX 580; a interface pode ficar grande. Experimental aqui.">
+            <Select value={String(s.output)} onValueChange={(v) => update({ output: Number(v) })}>
+              <SelectTrigger className="w-56">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="0">1080p (padrão)</SelectItem>
+                <SelectItem value="936">1664 x 936</SelectItem>
+                <SelectItem value="720">1280 x 720</SelectItem>
+              </SelectContent>
+            </Select>
+          </Row>
+          <Row title="Pedestres" text="Quantas pessoas o jogo gera nas ruas. Os de missão continuam.">
+            <Select value={String(s.peds)} onValueChange={(v) => update({ peds: Number(v) })}>
+              <SelectTrigger className="w-56">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="100">100% (original)</SelectItem>
+                <SelectItem value="75">75%</SelectItem>
+                <SelectItem value="50">50%</SelectItem>
+                <SelectItem value="25">25%</SelectItem>
+                <SelectItem value="0">Nenhum</SelectItem>
+              </SelectContent>
+            </Select>
+          </Row>
+          <Row title="Trânsito some além de" text="Carros longe somem antes: menos CPU e menos objetos. O OnyxLow recomenda 30 m.">
+            <Select value={String(s.traffic_metres)} onValueChange={(v) => update({ traffic_metres: Number(v) })}>
+              <SelectTrigger className="w-56">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="0">Original</SelectItem>
+                <SelectItem value="100">100 m</SelectItem>
+                <SelectItem value="60">60 m</SelectItem>
+                <SelectItem value="30">30 m</SelectItem>
+              </SelectContent>
+            </Select>
+          </Row>
+          <Row title="Tamanho máximo de textura" text="Os níveis maiores das texturas ficam de fora: menos memória de vídeo, texturas de perto mais borradas.">
+            <Select value={String(s.texture_max)} onValueChange={(v) => update({ texture_max: Number(v) })}>
+              <SelectTrigger className="w-56">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="0">Sem limite</SelectItem>
+                <SelectItem value="2048">2048</SelectItem>
+                <SelectItem value="1024">1024</SelectItem>
+                <SelectItem value="512">512</SelectItem>
+              </SelectContent>
+            </Select>
+          </Row>
         </CardContent>
       </Card>
 

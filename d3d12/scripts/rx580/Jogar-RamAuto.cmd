@@ -7,5 +7,5 @@ rem Detail distance 50 m by default (the detail A/B of 7 Dec: about +35% fps aga
 rem of your own wins, e.g. -LodMetres off.
 set "POLARIS_LOD=-LodMetres 50"
 echo.%* | findstr /i /c:"LodMetres" >nul && set "POLARIS_LOD="
-powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0..\play-polaris.ps1" -Exe "%POLARIS_GAME%" -Ram auto %POLARIS_LOD% %*
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0..\play-polaris.ps1" -Exe "%POLARIS_GAME%" -ScratchFloor -Wave32Shared -Ram auto %POLARIS_LOD% %*
 pause

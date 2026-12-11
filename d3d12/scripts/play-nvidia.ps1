@@ -76,7 +76,7 @@ param(
     [switch]$RayTracing,
     [switch]$HardwareRT,
     [ValidateSet('2160', '1440', '1080', '720', '540', '480')][string]$Resolution,
-    [ValidateSet('1440', '1080', '720', '540', '480')][string]$Lowest,
+    [ValidateSet('1440', '1080', '720', '540', '480', '360')][string]$Lowest,
     [ValidateSet('quality', 'balanced', 'performance', 'ultra')][string]$Dlss,
     [ValidateRange(2, 6)][int]$FrameGen,
     [switch]$NoFrameGen,
@@ -970,7 +970,8 @@ try {
     if ($Log) {
         $logs = Join-Path $env:LOCALAPPDATA 'Leonida\logs'
         New-Item -ItemType Directory -Force $logs | Out-Null
-        Get-ChildItem $logs -Filter 'play-*.log' | Sort-Object LastWriteTime -Descending | Select-Object -Skip 4 | Remove-Item -ErrorAction SilentlyContinue
+        # The 12 newest are kept (a whole round of tests, ~30-75 MB each).
+        Get-ChildItem $logs -Filter 'play-*.log' | Sort-Object LastWriteTime -Descending | Select-Object -Skip 11 | Remove-Item -ErrorAction SilentlyContinue
         Write-Host "log: $logs\play-$stamp.log"
         Start-Process -FilePath $leonida -ArgumentList $runArgs -NoNewWindow -Wait -RedirectStandardError "$logs\play-$stamp.log"
     } else {

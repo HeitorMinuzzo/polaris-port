@@ -229,13 +229,19 @@ pub(crate) struct Side {
 /// `LEONIDA_DETAIL_AB`: a test that swaps one setting between its ends every [`AB_SECONDS`], said in the log at
 /// each swap, so a player standing still sees in the draws per frame what the setting is worth in one place
 /// (the draws differ several times over from one view to the next, so runs on their own cannot tell).
-/// `lod`: the detail distance at 50 m (scale 0.05) and 1000 m (scale 1); `cull`: the small-object threshold at
-/// 1 (as shipped) and 16.
+/// `lod`: the detail distance at 50 m (scale 0.05) and 1000 m (scale 1); `lod10`: at 50 m and 10 m, the nearest
+/// `LEONIDA_LOD_METRES` takes (on an RX 580 the card's time followed the draws, 11 Dec, and the small-object
+/// threshold took none away there); `cull`: the small-object threshold at 1 (as shipped) and 16.
 pub(crate) fn ab_sides(spec: &str) -> Option<[Side; 2]> {
+    let near = || Side { name: "lod near (50 m)", values: vec![(LOD_SCALE_GLOBAL, 0.05), (LOD_METRES_GLOBAL, 50.0)] };
     match spec.trim().to_ascii_lowercase().as_str() {
         "lod" => Some([
-            Side { name: "lod near (50 m)", values: vec![(LOD_SCALE_GLOBAL, 0.05), (LOD_METRES_GLOBAL, 50.0)] },
+            near(),
             Side { name: "lod far (1000 m)", values: vec![(LOD_SCALE_GLOBAL, 1.0), (LOD_METRES_GLOBAL, 1000.0)] },
+        ]),
+        "lod10" => Some([
+            near(),
+            Side { name: "lod nearest (10 m)", values: vec![(LOD_SCALE_GLOBAL, 0.05), (LOD_METRES_GLOBAL, 10.0)] },
         ]),
         "cull" => Some([
             Side { name: "small cull 1 (as shipped)", values: vec![(SMALL_CULL_GLOBAL, 1.0)] },
@@ -316,7 +322,7 @@ pub(crate) unsafe fn apply_asked(base: usize, size: usize) -> usize {
             tracing::info!(seconds = AB_SECONDS, a = sides[0].name, b = sides[1].name, "detail A/B: swapping every");
             alternate(base, sides);
         }
-        Some((spec, None)) => tracing::warn!("{AB_ENV}={spec}: expected lod or cull"),
+        Some((spec, None)) => tracing::warn!("{AB_ENV}={spec}: expected lod, lod10 or cull"),
         None => {}
     }
     if !held.is_empty() {
@@ -411,6 +417,11 @@ mod tests {
         let [near, far] = ab_sides(" LOD ").unwrap();
         assert_eq!(near.values, vec![(LOD_SCALE_GLOBAL, 0.05), (LOD_METRES_GLOBAL, 50.0)]);
         assert_eq!(far.values, vec![(LOD_SCALE_GLOBAL, 1.0), (LOD_METRES_GLOBAL, metres_of(1.0))]);
+        // `lod10`: the same near side against the nearest distance the switch takes, the scale left at its least.
+        let [near10, nearest] = ab_sides("lod10").unwrap();
+        assert_eq!(near10.values, near.values);
+        assert_eq!(nearest.values, vec![(LOD_SCALE_GLOBAL, 0.05), (LOD_METRES_GLOBAL, 10.0)]);
+        assert_eq!(parse("10", 10.0..=1000.0), Some(10.0));
         let [a, b] = ab_sides("cull").unwrap();
         assert_eq!((a.values[0].0, b.values[0].0), (SMALL_CULL_GLOBAL, SMALL_CULL_GLOBAL));
         assert!(ab_sides("shadows").is_none());

@@ -6,7 +6,7 @@ It says which names exist and what the code's own comments say of them. It is **
 settings and says nothing of what a switch gains: for that read [findings.md](findings.md) first,
 and [how to measure frame rates](../../docs/measuring_fps.md) before trying one.
 
-725 names; 685 have a sentence of a comment below, the others no comment or only a bare list.
+726 names; 686 have a sentence of a comment below, the others no comment or only a bare list.
 
 - **Kind**: how the code reads it, where that can be told. "see the code" is a number, a path, a list or a
   switch read some other way; its default is not given here.
@@ -397,7 +397,7 @@ and [how to measure frame rates](../../docs/measuring_fps.md) before trying one.
 | `LEONIDA_MESH_EMU_DRAW` | see the code |  |  |  | `leonida-gpu/draw.rs` +1 | polaris-port: whether an emulated mesh pass draws what its compute form wrote (`LEONIDA_MESH_EMU_DRAW=0`: the compute form runs, the draw is left out). |
 | `LEONIDA_MESH_EMU_INDEXED` | see the code |  |  |  | `leonida-gpu/draw.rs` +7 | polaris-port, a test (`LEONIDA_MESH_EMU_INDEXED=1`; off by default): an emulated mesh program's compute form also writes each primitive's three vertex numbers as an index buffer (`slot * max_vertices + vertex`, all three... |
 | `LEONIDA_MESH_EMU_INDIRECT` | see the code |  |  | yes | `leonida-gpu/draw.rs` +2 | `LEONIDA_MESH_EMU_INDIRECT=0`: indirect mesh executions of an emulated pipeline are dropped (its direct dispatches still drawn), to tell whether a GPU hang comes from them. |
-| `LEONIDA_MESH_EMU_JOIN` | off unless set and not `0` | yes |  |  | `leonida-gpu/indirect/mesh_emu.rs` +1 | Whether a run's converters go as one dispatch of the joined form ([`joined_converter`]) instead of one dispatch each (`LEONIDA_MESH_EMU_JOIN=1`; off by default, and only with runs, [`runs_on`]). |
+| `LEONIDA_MESH_EMU_JOIN` | off unless set and not `0` | yes |  |  | `leonida-gpu/indirect/mesh_emu.rs` +2 | Whether a run's converters go as one dispatch of the joined form ([`joined_converter`]) instead of one dispatch each (`LEONIDA_MESH_EMU_JOIN=1`; off by default, and only with runs, [`runs_on`]). |
 | `LEONIDA_MESH_EMU_MB` | see the code |  |  |  | `leonida-gpu/host.rs` | `LEONIDA_MESH_EMU_MB` megabytes (64 without it; 1 to 1024). |
 | `LEONIDA_MESH_EMU_PASSES` | see the code |  |  | yes | `leonida-gpu/indirect.rs` +2 | Only with one pass an execution (`LEONIDA_MESH_EMU_PASSES=1`, the launcher's default): with more, a pass's draw must come before the next pass's groups. |
 | `LEONIDA_MESH_EMU_RUNS` | see the code |  |  |  | `leonida-gpu/indirect/mesh_emu.rs` +1 | Off by default (`LEONIDA_MESH_EMU_RUNS=1` turns it on): on an RX 580 it recorded some 226 runs a frame with none falling back, and the card worked as long as without it (median 192 ms a frame against 188, run 2026-12-03... |
@@ -458,6 +458,7 @@ and [how to measure frame rates](../../docs/measuring_fps.md) before trying one.
 | `LEONIDA_PORT_GUARD_PLAN` | see the code | yes |  |  | `leonida-gpu/watch.rs` | ...itting one, as it already was for more than 256 refreshes (`LEONIDA_PORT_GUARD_PLAN=0`: on the submitting thread, as before; A/B-able by that name).... |
 | `LEONIDA_PORT_JOURNAL` | see the code | yes |  | yes | `leonida-gpu/port_journal.rs` +1 | Renderer port #7: the submitting lane's last waits (`LEONIDA_PORT_JOURNAL=1`, off by default; the switch is [`crate::watch::port_journal`]). |
 | `LEONIDA_PRELUDE_UPLOAD` | see the code | yes |  |  | `leonida-gpu/texture.rs` | ...sion once the check of the texture's memory is done there (`LEONIDA_PRELUDE_UPLOAD=0`: by the list itself, where it was recorded, as before).... |
+| `LEONIDA_PRESENTS_AHEAD` | see the code | yes |  |  | `leonida-gpu/host.rs` +1 | Leonida: how many presents of ours may be on the card unfinished when a present returns (`LEONIDA_PRESENTS_AHEAD`, 1 to 3; unset or 0: none held, as before, the swap chain's own limit of about three frames alone). |
 | `LEONIDA_PRESENT_10BIT` | see the code |  |  |  | `leonida-gpu/host.rs` | `LEONIDA_PRESENT_10BIT=0`: 8 bits, as before. |
 | `LEONIDA_PRESENT_SCALE` | see the code |  | yes |  | `leonida-gpu/aspect.rs` +4 | Read by leonida-hle's `lifecycle.rs`, which widens the window the title asks for. - `LEONIDA_PRESENT_SCALE=fit\|stretch`: `fit` keeps the picture's shape in a window of another one, centred, with black bars beside it (or... |
 | `LEONIDA_PRESENT_SMOOTH` | see the code | yes |  | yes | `leonida-gpu/host.rs` +1 | `LEONIDA_PRESENT_SMOOTH=&lt;fraction&gt;`: each host present is held until at least that fraction of the recent mean interval between presents has passed since the one before, so a quick frame after a slow one waits a little i... |
@@ -587,9 +588,9 @@ and [how to measure frame rates](../../docs/measuring_fps.md) before trying one.
 | `LEONIDA_TEXTURE_STAGE_MS` | see the code |  |  |  | `leonida-gpu/draw.rs` |  |
 | `LEONIDA_TEXTURE_SWEEP` | see the code |  |  |  | `leonida-gpu/resource.rs` | `LEONIDA_TEXTURE_SWEEP=0` lets nothing go. |
 | `LEONIDA_THIN` | see the code |  | yes | yes | `leonida-gpu/draw.rs` +8 | List calls that only write down their arguments (`LEONIDA_THIN=1`); what they mean is worked out by threads of ours, beside the title's. |
-| `LEONIDA_THIN_PARK` | off unless set and not `0` | yes |  | yes | `leonida-gpu/list/thin.rs` +1 | Whether thread `i` of the `threads` that translate takes no work now: with `LEONIDA_THIN_PARK` (off unless asked for; by turns under A/B) the last `LEONIDA_THIN_PARK_N` (2) of them sleep, so that one run measures fewer t... |
-| `LEONIDA_THIN_PARK_N` | see the code |  |  |  | `leonida-gpu/list/thin.rs` | ..._PARK` (off unless asked for; by turns under A/B) the last `LEONIDA_THIN_PARK_N` (2) of them sleep, so that one run measures fewer threads against all of them.... |
-| `LEONIDA_THIN_THREADS` | see the code |  | yes | yes | `leonida-gpu/list/thin.rs` +1 |  |
+| `LEONIDA_THIN_PARK` | off unless set and not `0` | yes |  | yes | `leonida-gpu/list/thin.rs` +2 | Whether thread `i` of the `threads` that translate takes no work now: with `LEONIDA_THIN_PARK` (off unless asked for; by turns under A/B) the last `LEONIDA_THIN_PARK_N` (2) of them sleep, so that one run measures fewer t... |
+| `LEONIDA_THIN_PARK_N` | see the code |  |  |  | `leonida-gpu/list/thin.rs` +1 | ..._PARK` (off unless asked for; by turns under A/B) the last `LEONIDA_THIN_PARK_N` (2) of them sleep, so that one run measures fewer threads against all of them.... |
+| `LEONIDA_THIN_THREADS` | see the code |  | yes | yes | `leonida-gpu/list/thin.rs` +2 |  |
 | `LEONIDA_THREAD_DIMENSIONS` | see the code |  |  |  | `leonida-gpu/draw.rs` | `LEONIDA_THREAD_DIMENSIONS=0`: such counts are taken for groups, as before. |
 | `LEONIDA_THREAD_TICKET` | see the code |  |  |  | `leonida-gpu/shader_cache.rs` +2 | `LEONIDA_THREAD_TICKET=0`: the flat id of the wave's first lane rounded down, as before. |
 | `LEONIDA_TIMELINE` | see the code |  |  | yes | `leonida-gpu/timeline.rs` +3 | `LEONIDA_TIMELINE=&lt;file&gt;` writes one timeline from the first present after `LEONIDA_TIMELINE_AT` seconds (60) on and for `LEONIDA_TIMELINE_FRAMES` frames (3); `LEONIDA_TIMELINE=&lt;from s&gt;[+&lt;from s&gt;..],&lt;frames&gt;,&lt;file&gt;` writ... |

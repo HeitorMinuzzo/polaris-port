@@ -18,7 +18,7 @@
 #                 RX 580 they run without the 32-lane form's costs, so this is not on by default.
 # -StreamBound    LEONIDA_STREAM_BOUND=1: vertex streams copied only up to the next texture (less card memory; a
 #                 wrong guess shows as broken models: watch characters and vehicles).
-# -Lowest         the lowest height of the dynamic resolution (default 540; 480 for the weakest cards).
+# -Lowest         the lowest height of the dynamic resolution (default 540; 480 or 360 for the weakest cards).
 # -Fsr            AMD FSR 3.1 makes the 1080-line picture in place of the title's upscaler (LEONIDA_UPSCALE=fsr, leonida-gpu's fsr/upscale.rs): the title renders a fixed -FsrFrom
 #                 lines through its FidelityFX path and AMD's PC upscaler takes that dispatch. Needs AMD's signed
 #                 amd_fidelityfx_upscaler_dx12.dll (FidelityFX SDK 2.x, signedbin) in -FidelityFxDir (default
@@ -102,9 +102,10 @@
 # -ShaderWaitMs N LEONIDA_PIPELINE_WAIT_MS (a test; 10000 here, from play-nvidia.ps1): how long a frame waits, over all
 #                 threads, for shaders being made before drawing without them. 8 (larp-amd's): fewer hitches when new
 #                 things come into view, which then show up a moment later. Each shader is waited for once at most.
-# -AbDetail W     LEONIDA_DETAIL_AB (lod or cull; a test): every 20 s the setting swaps between its ends, said in the log
-#                 ('detail A/B: now'): lod is the detail distance at 50 m and 1000 m, cull the small-object threshold at 1
-#                 and 16. Stand still: the draws per frame of the log's lines on each side tell what it is worth there.
+# -AbDetail W     LEONIDA_DETAIL_AB (lod, lod10 or cull; a test): every 20 s the setting swaps between its ends, said in
+#                 the log ('detail A/B: now'): lod is the detail distance at 50 m and 1000 m, lod10 at 50 m and 10 m, cull
+#                 the small-object threshold at 1 and 16 (no draws fewer on the RX 580, 11 Dec). Stand still: the draws
+#                 per frame of the log's lines on each side tell what it is worth there.
 # -InPlace        LEONIDA_INPLACE=1: windows of title memory outside buffers are given to the card as the title's own memory
 #                 instead of copies in memory shared with the card (experimental: less RAM; their pages stay locked in it).
 # -TrimS N        LEONIDA_ALLOCATOR_TRIM_S=N: command allocators (and idle host lists) older than N seconds are taken anew
@@ -148,6 +149,16 @@
 #                 the emulated mesh executions that follow one another are recorded as runs, and each run's converters
 #                 go as one dispatch instead of one each (some 2,900 a frame). Needs -MeshPasses 1, no -MeshIndexed.
 #                 -AbJoin         the same by turns in one run: runs always, their converters joined and one by one every 10 s.
+#                 -AbThreads N    of the 6 threads that translate the title's lists (LEONIDA_THIN_THREADS), the last N sleep in
+#                 turns of 10 s (LEONIDA_THIN_PARK, LEONIDA_THIN_PARK_N; 1 to 5). On the i5-9400F (6 cores, no SMT) the
+#                 process ran ~1.4 s of CPU a 155 ms frame and the card idled 30-38 ms a frame waiting for the title
+#                 (2026-12-10): fewer threads of ours may leave the title's own threads a core.
+# -PresentsAhead N  at most N frames of ours unfinished on the card when a present returns (LEONIDA_PRESENTS_AHEAD,
+#                 1 to 3; 0: as before, the swap chain's own ~3). For latency where the card is the wall: each frame
+#                 waiting there is a whole frame of the card's late (~135 ms on the RX 580 standing, 11 Dec). 2 keeps
+#                 the card fed; 1 runs the card and the title one after the other (slower).
+#                 -AbPresents     the same by turns of 10 s (at -PresentsAhead's number, 2 if 0): what it costs in fps.
+#                 The log's "presents of ours unfinished on the card" line says how many were in the air.
 #                 A timing test: the picture is wrong in the phases that leave something out.
 #                 All of it is a starting point, not a measurement on an RX 580: compare with the F3 panel.
 param(
@@ -171,7 +182,7 @@ param(
     [string]$LodMetres = 'off',
     [string]$SmallCull = 'off',
     [string]$VehicleLodBias = 'off',
-    [ValidateSet('', 'lod', 'cull')][string]$AbDetail = '',
+    [ValidateSet('', 'lod', 'lod10', 'cull')][string]$AbDetail = '',
     [switch]$HeapFirstLane,
     [switch]$MeshVsSkip,
     [switch]$MeshIndexed,
@@ -190,6 +201,9 @@ param(
     [switch]$AbIndexed,
     [switch]$MeshJoin,
     [switch]$AbJoin,
+    [ValidateRange(0, 5)][int]$AbThreads = 0,
+    [ValidateRange(0, 3)][int]$PresentsAhead = 0,
+    [switch]$AbPresents,
     [switch]$NoLampShadows,
     [switch]$NoMirror,
     [switch]$NoReflections,
@@ -200,7 +214,7 @@ param(
     [ValidateRange(0, 16)][int]$MeshPasses = 1,
     [switch]$NoWaterLight,
     [switch]$StreamBound,
-    [ValidateSet('1080', '720', '540', '480')][string]$Lowest = '540',
+    [ValidateSet('1080', '720', '540', '480', '360')][string]$Lowest = '540',
     [switch]$Fsr,
     # Only 720: the title's FidelityFX path takes a render size of 1280x720 (or 1920x1080) and nothing else; 540
     # ended the title (its own words: "maxRenderSize must be 1280x720", then a division by zero).
@@ -289,6 +303,17 @@ if ($MeshJoin -or $AbJoin) {
 if ($AbJoin) {
     $weak.LEONIDA_AB = if ($weak.LEONIDA_AB) { $weak.LEONIDA_AB + ',LEONIDA_MESH_EMU_JOIN' } else { '10,LEONIDA_MESH_EMU_JOIN' }
     Write-Host '-AbJoin: the converters of each run of emulated mesh executions go as one dispatch and one by one in turns of 10 s (LEONIDA_MESH_EMU_JOIN)'
+}
+if ($AbThreads -gt 0) {
+    $weak.LEONIDA_THIN_PARK_N = "$AbThreads"
+    $weak.LEONIDA_AB = if ($weak.LEONIDA_AB) { $weak.LEONIDA_AB + ',LEONIDA_THIN_PARK' } else { '10,LEONIDA_THIN_PARK' }
+    Write-Host "-AbThreads: $AbThreads of the 6 list threads sleep in turns of 10 s (LEONIDA_THIN_PARK)"
+}
+if ($PresentsAhead -gt 0) { $weak.LEONIDA_PRESENTS_AHEAD = "$PresentsAhead" }
+if ($AbPresents) {
+    $weak.LEONIDA_AB = if ($weak.LEONIDA_AB) { $weak.LEONIDA_AB + ',LEONIDA_PRESENTS_AHEAD' } else { '10,LEONIDA_PRESENTS_AHEAD' }
+    $held = if ($PresentsAhead -gt 0) { $PresentsAhead } else { 2 }
+    Write-Host "-AbPresents: at most $held frames of ours on the card, and no hold, in turns of 10 s (LEONIDA_PRESENTS_AHEAD)"
 }
 if ($Measure) {
     $logs = Join-Path $env:LOCALAPPDATA 'Leonida\logs'

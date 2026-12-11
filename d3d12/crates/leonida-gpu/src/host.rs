@@ -4043,7 +4043,7 @@ fn late_exact() -> bool {
 
 /// Stage 3 of [`late`] (`LEONIDA_LATE_WAIT=3`: stage 2, and the present is
 /// no longer a point where flights are settled). The copy to the back
-/// buffer is sent as a flight of its own (`Host::execute_own`, a list of
+/// buffer is sent as a flight of its own (`Host::execute_own_then`, a list of
 /// its own for each present in the air) and the swap chain is told to
 /// present behind it; the queue's call returns, and the card finishes the
 /// frame while the title records the next one. What the title is told
@@ -5946,6 +5946,7 @@ fn late_line(frames: f64) {
     crate::hwrt::report_line(frames);
     allocator_trim_line();
     dynamic_wait_line(frames);
+    presents_ahead_line(frames);
     crate::draw::waits_line(frames);
     #[cfg(feature = "diagnostics")]
     crate::texture::alias_line(frames);
@@ -7910,7 +7911,7 @@ impl Host {
         land();
     }
 
-    /// Leonida: [`Host::execute_own`] of `list`, a closed list of ours (none: nothing to run), and a
+    /// Leonida: [`Host::execute_own_then`] of `list`, a closed list of ours (none: nothing to run), and a
     /// gate in the card's queue for what needs `then` done first: `then` runs on the gate's thread
     /// as soon as the card has run everything up to here ([`gate_watch`]), and the gate opens
     /// behind it. A list that needs it waits behind the gate's value that comes back
@@ -8011,13 +8012,47 @@ impl Host {
     /// flight ([`late_free_present`]): not waited for, settled with the
     /// others. The caller keeps the list and does not reset it before the
     /// submission whose number comes back has finished ([`FINISHED`]); 0 if
-    /// it ran and was waited for after all.
+    /// it ran and was waited for after all. (The present sends its copy with
+    /// [`Host::execute_own_then`], for the fence value behind it.)
+    #[cfg(test)]
     fn execute_own(&self, list: &HostList) -> u64 {
         self.execute_own_then(list, |_| {})
     }
 
-    /// [`Host::execute_own`], with `then` called under the submission lock right behind the list's
-    /// submission, given the host fence's value that follows it on the card.
+    /// After a present sent ahead, whose copy the host fence passes at `sent`: notes how many
+    /// presents of ours are unfinished on the card and, past [`presents_ahead`], waits for the
+    /// card to finish the oldest that is too many (at most [`PRESENTS_AHEAD_WAIT_MS`]).
+    fn hold_presents(&self, in_air: &mut std::collections::VecDeque<u64>, sent: u64) {
+        static EVENT: OnceLock<Option<usize>> = OnceLock::new();
+        // SAFETY: a plain fence query.
+        let done = unsafe { self.fence.GetCompletedValue() };
+        let wait = presents_to_wait(in_air, sent, done, presents_ahead());
+        PRESENTS_AHEAD_STATS[0].fetch_add(1, Ordering::Relaxed);
+        PRESENTS_AHEAD_STATS[1].fetch_add(in_air.len() as u64, Ordering::Relaxed);
+        let Some(target) = wait else {
+            return;
+        };
+        // One event for the presenting thread, which holds the presenter's lock while it waits.
+        // SAFETY: a plain auto-reset event of our own, kept for the run.
+        let Some(event) = *EVENT.get_or_init(|| unsafe { CreateEventW(None, false, false, None) }.ok().map(|e| e.0 as usize))
+        else {
+            return;
+        };
+        let started = std::time::Instant::now();
+        // SAFETY: the host fence and our event, alive for the run; only this thread waits on it.
+        unsafe {
+            let event = HANDLE(event as *mut std::ffi::c_void);
+            if self.fence.SetEventOnCompletion(target, event).is_ok() {
+                WaitForSingleObject(event, PRESENTS_AHEAD_WAIT_MS);
+            }
+        }
+        PRESENTS_AHEAD_STATS[2].fetch_add(1, Ordering::Relaxed);
+        PRESENTS_AHEAD_STATS[3].fetch_add(started.elapsed().as_micros() as u64, Ordering::Relaxed);
+    }
+
+    /// Sends `list` as [`Host::execute_own`] says (a shorthand the tests use), with `then` called
+    /// under the submission lock right behind the list's submission, given the host fence's value
+    /// that follows it on the card.
     fn execute_own_then(&self, list: &HostList, then: impl FnOnce(u64)) -> u64 {
         late_threads();
         let Some((submitted, sent)) = self.submit(&[list], &[], true) else {
@@ -13461,6 +13496,9 @@ struct Presenter {
     /// present in the air, and the submission it last flew as (it is used
     /// again once that one has finished).
     ahead: Vec<(HostList, u64)>,
+    /// The host fence's values behind presents sent ahead not yet seen finished
+    /// ([`presents_ahead`]).
+    in_air: std::collections::VecDeque<u64>,
     hwnd: HWND,
     meter: Meter,
     composer: Option<crate::compose::Composer>,
@@ -13506,6 +13544,69 @@ fn tearing(factory: &IDXGIFactory2) -> bool {
         )
     };
     asked.is_ok() && allowed.as_bool()
+}
+
+/// Leonida: how many presents of ours may be on the card unfinished when a present returns
+/// (`LEONIDA_PRESENTS_AHEAD`, 1 to 3; unset or 0: none held, as before, the swap chain's own
+/// limit of about three frames alone). Only with presents sent ahead ([`late_free_present`]).
+///
+/// Why: where the card is the wall (on an RX 580 standing, 98 % busy at 7 fps, run of 11 Dec),
+/// frames presented wait on the card behind one another, each a whole frame of the card's
+/// (~135 ms there), and what the player did waits with them. Held at 2, the card still has the
+/// frame before to run while the title records the next one; what is held is only the line
+/// behind it. `LEONIDA_AB=<s>,LEONIDA_PRESENTS_AHEAD` holds them by turns (at the switch's
+/// number, 2 if unset). How many were in the air is said each second either way
+/// ([`presents_ahead_line`]).
+fn presents_ahead() -> Option<usize> {
+    static MOST: OnceLock<Option<usize>> = OnceLock::new();
+    let most = *MOST.get_or_init(|| {
+        std::env::var("LEONIDA_PRESENTS_AHEAD").ok()?.trim().parse::<usize>().ok().filter(|n| (1..=3).contains(n))
+    });
+    #[cfg(feature = "diagnostics")]
+    if let Some(on) = crate::ab::pick("LEONIDA_PRESENTS_AHEAD") {
+        return on.then_some(most.unwrap_or(2));
+    }
+    most
+}
+
+/// For [`presents_ahead_line`]: presents sent ahead, the sum of how many of ours were unfinished
+/// on the card when each was sent (itself counted), the waits for one of them, and their
+/// microseconds.
+static PRESENTS_AHEAD_STATS: [std::sync::atomic::AtomicU64; 4] = [const { std::sync::atomic::AtomicU64::new(0) }; 4];
+
+/// The longest a present waits for the card ([`Host::hold_presents`]): past it the present goes
+/// on, as without the switch.
+const PRESENTS_AHEAD_WAIT_MS: u32 = 250;
+
+/// The fence values behind presents of ours still on the card after the one at `sent` was
+/// sent: those reached by `done` go, and while more than `most` are left the oldest is
+/// returned to be waited for (none with `most` `None`).
+fn presents_to_wait(in_air: &mut std::collections::VecDeque<u64>, sent: u64, done: u64, most: Option<usize>) -> Option<u64> {
+    in_air.push_back(sent);
+    in_air.retain(|&v| v > done);
+    let Some(most) = most else {
+        // Without a hold the line is the swap chain's to bound; this one is only counted.
+        while in_air.len() > 8 {
+            in_air.pop_front();
+        }
+        return None;
+    };
+    (in_air.len() > most).then(|| in_air[in_air.len() - most - 1])
+}
+
+fn presents_ahead_line(frames: f64) {
+    let [sent, air, waits, us] = [0, 1, 2, 3].map(|i| PRESENTS_AHEAD_STATS[i].swap(0, Ordering::Relaxed) as f64);
+    if sent == 0.0 {
+        return;
+    }
+    let most = presents_ahead().map_or_else(|| "unset".to_string(), |m| m.to_string());
+    tracing::info!(
+        "presents of ours unfinished on the card when one was sent: {:.2} on average (LEONIDA_PRESENTS_AHEAD={most}); \
+         waited for the card {:.2} times a frame, {:.1} ms a frame",
+        air / sent,
+        waits / frames,
+        us / 1000.0 / frames
+    );
 }
 
 /// The swap chain's flags for [`tearing`].
@@ -14401,9 +14502,10 @@ impl Host {
                 &|t: &ID3D12Resource| copy.keep(t),
             );
             copy.close();
+            let mut fenced = 0;
             let flown = match slot {
                 Some(i) => {
-                    let flown = self.execute_own(copy);
+                    let flown = self.execute_own_then(copy, |value| fenced = value);
                     p.ahead[i].1 = flown;
                     flown
                 }
@@ -14453,6 +14555,10 @@ impl Host {
             }
             crate::smooth::presented();
             crate::fg::present_end(frame);
+            if fenced != 0 {
+                showing.next("waiting for presents ahead");
+                self.hold_presents(&mut p.in_air, fenced);
+            }
             showing.next("the frame meter");
             #[cfg(feature = "diagnostics")]
             p.panel.frame(p.meter.line_due());
@@ -14540,6 +14646,7 @@ impl Host {
                 format,
                 copy,
                 ahead: Vec::new(),
+                in_air: std::collections::VecDeque::new(),
                 hwnd,
                 meter: Meter::new(),
                 composer: None,
@@ -15169,6 +15276,26 @@ mod trail {
     /// A device lost while the submitting thread is between submissions or preparing the next one is
     /// told as idle only when none of ours was started and not yet seen finished: with submissions sent
     /// ahead some can still be on the card then.
+    /// Presents held at two ([`presents_ahead`]): the third unfinished one waits for the oldest,
+    /// finished ones leave the line, and without a hold nothing is waited for.
+    #[test]
+    fn presents_past_the_hold_wait_for_the_oldest_unfinished() {
+        use super::presents_to_wait;
+        let mut line = std::collections::VecDeque::new();
+        assert_eq!(presents_to_wait(&mut line, 10, 0, Some(2)), None);
+        assert_eq!(presents_to_wait(&mut line, 20, 0, Some(2)), None);
+        assert_eq!(presents_to_wait(&mut line, 30, 0, Some(2)), Some(10));
+        // The card ran past 10: two left, nothing to wait for.
+        assert_eq!(presents_to_wait(&mut line, 40, 15, Some(3)), None);
+        assert_eq!(Vec::from(line.clone()), vec![20, 30, 40]);
+        assert_eq!(presents_to_wait(&mut line, 50, 15, Some(1)), Some(40));
+        let mut free = std::collections::VecDeque::new();
+        for v in 1..=20 {
+            assert_eq!(presents_to_wait(&mut free, v, 0, None), None);
+        }
+        assert_eq!(free.len(), 8);
+    }
+
     #[test]
     fn the_removal_phase_names_submissions_not_yet_seen_finished() {
         use super::submitting_phase;

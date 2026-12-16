@@ -145,8 +145,11 @@ pub(crate) fn host_shader_masked(container: &[u8], mask: PixelMask) -> Result<Ho
 
 fn host_shader_as(container: &[u8], mask: Option<PixelMask>) -> Result<HostShader, String> {
     let forms = forms_for(container);
+    // (the same strips for the key and for a translation on a miss)
+    let strips = postfx_strips(container);
     let translate = |c: &[u8]| {
         let run = || leonida_shader::emit::with_forms_for(forms, || leonida_shader::emit::translate(c));
+        let run = || leonida_shader::emit::with_postfx_strips(strips, run);
         match mask {
             Some(mask) => leonida_shader::emit::with_pixel_mask(mask, run),
             None => run(),
@@ -154,9 +157,13 @@ fn host_shader_as(container: &[u8], mask: Option<PixelMask>) -> Result<HostShade
         .map_err(|e| e.to_string())
     };
     let shader = match CACHE.get() {
-        Some(cache) => cached(cache, &mask_key(key_for(build(), forms), mask), container, translate),
+        Some(cache) => cached(cache, &postfx_key(mask_key(key_for(build(), forms), mask), strips), container, translate),
         None => translate(container),
-    }?;
+    };
+    if strips.any() {
+        stripped(container, strips, &shader);
+    }
+    let shader = shader?;
     #[cfg(feature = "diagnostics")]
     let shader = paired_override(container, shader);
     Ok(shader)
@@ -278,6 +285,88 @@ fn mask_key(key: [u8; 32], mask: Option<PixelMask>) -> [u8; 32] {
     hash.update(b"pixel program under the console's sample mask");
     hash.update(&mask.position_row.map_or(u64::MAX, u64::from).to_le_bytes());
     *hash.finalize().as_bytes()
+}
+
+/// polaris-port, ported from VODKA's `shader_cache` (skuza, GPL-3.0-or-later, which took it from
+/// Darner's): the screen effects left out of the title's programs (`leonida_shader::emit`'s
+/// `postfx`), each kept unless its switch is `0` or `off`:
+/// - `LEONIDA_HEAT_HAZE=0`: no heat shimmer (the early composite and the in-scattering programs
+///   take their own no-haze path; the sky and the atmosphere stay);
+/// - `LEONIDA_DEPTH_OF_FIELD=0`: no depth of field blur, everything in focus;
+/// - `LEONIDA_VIGNETTE=0`: the final composite's corners not darkened;
+/// - `LEONIDA_DARK_EDGES=0`: the screen gradient behind the dark top, bottom and sides left out.
+///
+/// Read once, at the first translation, and said then. The translator reads none of them, so they
+/// are not part of every program's key ([`build`]): only the programs they change get keys of
+/// their own ([`postfx_key`]), and every other keeps its cached translation.
+pub(crate) fn postfx_asked() -> leonida_shader::emit::Strips {
+    static ASKED: OnceLock<leonida_shader::emit::Strips> = OnceLock::new();
+    *ASKED.get_or_init(|| {
+        let off = |name: &str| std::env::var(name).is_ok_and(|v| matches!(v.trim(), "0" | "off" | "false"));
+        let asked = leonida_shader::emit::Strips {
+            vignette: off("LEONIDA_VIGNETTE"),
+            gradient: off("LEONIDA_DARK_EDGES"),
+            dof: off("LEONIDA_DEPTH_OF_FIELD"),
+            heat_haze: off("LEONIDA_HEAT_HAZE"),
+        };
+        if asked.any() {
+            tracing::info!(
+                heat_haze = !asked.heat_haze,
+                depth_of_field = !asked.dof,
+                vignette = !asked.vignette,
+                dark_edges = !asked.gradient,
+                "screen effects left out (LEONIDA_HEAT_HAZE / LEONIDA_DEPTH_OF_FIELD / LEONIDA_VIGNETTE / \
+                 LEONIDA_DARK_EDGES = 0): the programs they change are translated without them"
+            );
+        }
+        asked
+    })
+}
+
+/// Which of the screen effects asked to be left out ([`postfx_asked`]) change the program of
+/// `container` (`leonida_shader::emit::postfx_strips_for`: only a program of exactly the shape
+/// looked for); none when none is asked, without a look at the container.
+pub(crate) fn postfx_strips(container: &[u8]) -> leonida_shader::emit::Strips {
+    let asked = postfx_asked();
+    if !asked.any() {
+        return leonida_shader::emit::Strips::default();
+    }
+    leonida_shader::emit::postfx_strips_for(container, asked)
+}
+
+/// `key` with the screen effects left out of the program: `key` itself when none is, so every
+/// other program keeps its entry, whatever the switches; else a digest of its own for each set of
+/// them, so a translation is never served to a run that leaves out other effects.
+fn postfx_key(key: [u8; 32], strips: leonida_shader::emit::Strips) -> [u8; 32] {
+    if !strips.any() {
+        return key;
+    }
+    let mut hash = blake3::Hasher::new();
+    hash.update(&key);
+    hash.update(b"postfx strips");
+    hash.update(&postfx_bytes(strips));
+    *hash.finalize().as_bytes()
+}
+
+/// The strips as four bytes, for keys (here and the pipelines', `crate::pipeline::make`).
+pub(crate) fn postfx_bytes(strips: leonida_shader::emit::Strips) -> [u8; 4] {
+    [strips.vignette, strips.gradient, strips.dof, strips.heat_haze].map(u8::from)
+}
+
+/// Says that a program was given out with screen effects left out: a warning when it does not
+/// translate without them.
+fn stripped(container: &[u8], strips: leonida_shader::emit::Strips, out: &Result<HostShader, String>) {
+    let hash = blake3::hash(container).to_hex();
+    let hash = &hash[..16];
+    match out {
+        Err(e) => tracing::warn!(
+            hash,
+            ?strips,
+            error = %e,
+            "screen effects left out: the program does not translate without them"
+        ),
+        Ok(_) => tracing::info!(hash, ?strips, "screen effects left out of this program"),
+    }
 }
 
 /// Try cache entries made by the paired-wave translator for the 32-lane,
@@ -612,6 +701,27 @@ fn decode(bytes: &[u8]) -> Option<HostShader> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_programs_with_screen_effects_left_out_get_keys_of_their_own() {
+        use leonida_shader::emit::Strips;
+        let none = Strips::default();
+        assert_eq!(postfx_key([7; 32], none), [7; 32]);
+        let keys = [
+            postfx_key([7; 32], Strips { vignette: true, ..none }),
+            postfx_key([7; 32], Strips { gradient: true, ..none }),
+            postfx_key([7; 32], Strips { dof: true, ..none }),
+            postfx_key([7; 32], Strips { heat_haze: true, ..none }),
+            postfx_key([7; 32], Strips { dof: true, heat_haze: true, ..none }),
+        ];
+        for (i, a) in keys.iter().enumerate() {
+            assert_ne!(*a, [7; 32]);
+            for b in &keys[i + 1..] {
+                assert_ne!(a, b);
+            }
+        }
+        assert_ne!(postfx_key([8; 32], Strips { dof: true, ..none }), keys[2]);
+    }
 
     #[test]
     fn a_program_with_ray_queries_comes_back_with_them_and_one_without_as_before() {

@@ -159,6 +159,16 @@
 #                 the card fed; 1 runs the card and the title one after the other (slower).
 #                 -AbPresents     the same by turns of 10 s (at -PresentsAhead's number, 2 if 0): what it costs in fps.
 #                 The log's "presents of ours unfinished on the card" line says how many were in the air.
+# -NoHeatHaze     no heat shimmer (LEONIDA_HEAT_HAZE=0): the early composite and the in-scattering programs take
+#                 their own no-haze path; the sky and the atmosphere stay. Ported from VODKA (16 Dec).
+# -NoDepthOfField no depth of field blur, everything in focus (LEONIDA_DEPTH_OF_FIELD=0; VODKA).
+# -NoDarkEdges    the screen gradient behind the dark top, bottom and sides left out (LEONIDA_DARK_EDGES=0; VODKA
+#                 says partial: if square blocks show, leave it on). The vignette is -Patches' (LEONIDA_VIGNETTE=0
+#                 is the translator's own, through -More).
+#                 The three change only the programs they find, translated again at the first start with them.
+# -MipBias X      X added to the LOD bias of the title's samplers (LEONIDA_MIP_BIAS; VODKA): 1 reads textures a
+#                 level smaller, less memory traffic for the RX 580, blurrier; 0.5 half of that. Shadows and point
+#                 samplers are kept, and the shaders' immediate samplers too. The log says how many changed.
 #                 A timing test: the picture is wrong in the phases that leave something out.
 #                 All of it is a starting point, not a measurement on an RX 580: compare with the F3 panel.
 param(
@@ -204,6 +214,10 @@ param(
     [ValidateRange(0, 5)][int]$AbThreads = 0,
     [ValidateRange(0, 3)][int]$PresentsAhead = 0,
     [switch]$AbPresents,
+    [switch]$NoHeatHaze,
+    [switch]$NoDepthOfField,
+    [switch]$NoDarkEdges,
+    [ValidatePattern('^(-?[0-9]+(\.[0-9]+)?)?$')][string]$MipBias = '',
     [switch]$NoLampShadows,
     [switch]$NoMirror,
     [switch]$NoReflections,
@@ -314,6 +328,13 @@ if ($AbPresents) {
     $weak.LEONIDA_AB = if ($weak.LEONIDA_AB) { $weak.LEONIDA_AB + ',LEONIDA_PRESENTS_AHEAD' } else { '10,LEONIDA_PRESENTS_AHEAD' }
     $held = if ($PresentsAhead -gt 0) { $PresentsAhead } else { 2 }
     Write-Host "-AbPresents: at most $held frames of ours on the card, and no hold, in turns of 10 s (LEONIDA_PRESENTS_AHEAD)"
+}
+if ($NoHeatHaze) { $weak.LEONIDA_HEAT_HAZE = '0' }
+if ($NoDepthOfField) { $weak.LEONIDA_DEPTH_OF_FIELD = '0' }
+if ($NoDarkEdges) { $weak.LEONIDA_DARK_EDGES = '0' }
+if ($MipBias -and $MipBias -ne '0') {
+    $weak.LEONIDA_MIP_BIAS = $MipBias
+    Write-Host "-MipBias: $MipBias on the LOD bias of the title's samplers (LEONIDA_MIP_BIAS)"
 }
 if ($Measure) {
     $logs = Join-Path $env:LOCALAPPDATA 'Leonida\logs'

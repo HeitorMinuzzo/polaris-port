@@ -115,6 +115,9 @@ mod dlss;
 mod safecopy;
 #[cfg(windows)]
 mod sampler;
+// polaris-port: `LEONIDA_MIP_BIAS`, ported from VODKA.
+#[cfg(windows)]
+mod mip_bias;
 #[cfg(windows)]
 pub mod shader_cache;
 #[cfg(windows)]

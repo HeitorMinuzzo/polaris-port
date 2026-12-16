@@ -193,6 +193,13 @@ impl Pending {
                 key.update(b"masked");
                 key.update(&mask.position_row.map_or(u64::MAX, u64::from).to_le_bytes());
             }
+            // polaris-port: a program with screen effects left out (`crate::shader_cache::postfx_strips`)
+            // is other code than the one an earlier run stored under the plain key.
+            let strips = crate::shader_cache::postfx_strips(&s.container);
+            if strips.any() {
+                key.update(b"postfx strips");
+                key.update(&crate::shader_cache::postfx_bytes(strips));
+            }
         }
         key.update(graphics.as_ref().map(|g| g.describe()).unwrap_or_default().as_bytes());
         let scene_input = scene_input(&shaders);

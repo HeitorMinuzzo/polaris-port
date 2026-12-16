@@ -6,7 +6,7 @@ It says which names exist and what the code's own comments say of them. It is **
 settings and says nothing of what a switch gains: for that read [findings.md](findings.md) first,
 and [how to measure frame rates](../../docs/measuring_fps.md) before trying one.
 
-726 names; 686 have a sentence of a comment below, the others no comment or only a bare list.
+731 names; 691 have a sentence of a comment below, the others no comment or only a bare list.
 
 - **Kind**: how the code reads it, where that can be told. "see the code" is a number, a path, a list or a
   switch read some other way; its default is not given here.
@@ -221,7 +221,9 @@ and [how to measure frame rates](../../docs/measuring_fps.md) before trying one.
 | `LEONIDA_D3D12_DEBUG` | off unless set and not `0` |  |  |  | `leonida-gpu/host.rs` +7 | With `LEONIDA_D3D12_DEBUG` set (diagnostics builds): the debug layer's messages. |
 | `LEONIDA_D3D12_GBV` | off unless set and not `0` |  |  |  | `leonida-gpu/host.rs` | GPU-based validation (`LEONIDA_D3D12_GBV`): out-of-range descriptor heap indices and the like become messages naming the command instead of page faults. |
 | `LEONIDA_D3D12_WARP` | off unless set and not `0` |  |  |  | `leonida-gpu/host.rs` +2 | A switch used to be on whenever its variable existed, so `LEONIDA_D3D12_WARP=0` (typed to switch it off, or left over from comparing two runs) still selected the software adapter. |
+| `LEONIDA_DARK_EDGES` | see the code |  |  |  | `leonida-gpu/shader_cache.rs` +1 | ...VIGNETTE=0`: the final composite's corners not darkened; - `LEONIDA_DARK_EDGES=0`: the screen gradient behind the dark top, bottom and sides left out.... |
 | `LEONIDA_DECLARE_ONCE` | see the code |  |  |  | `leonida-gpu/host.rs` | Declared once until the list next writes title memory (but with `LEONIDA_DECLARE_ONCE=0`): the dispatches of a frame declared the same ranges thousands of times, each a step of its own. |
+| `LEONIDA_DEPTH_OF_FIELD` | see the code |  |  |  | `leonida-gpu/shader_cache.rs` +1 | ...heir own no-haze path; the sky and the atmosphere stay); - `LEONIDA_DEPTH_OF_FIELD=0`: no depth of field blur, everything in focus; - `LEONIDA_VIGNETTE=0`: the final composite's corners not darkened; - `LEONIDA_DARK_EDGE... |
 | `LEONIDA_DEPTH_TWINS` | see the code |  |  |  | `leonida-gpu/resource.rs` | `LEONIDA_DEPTH_TWINS=0` makes none (such views stay null), `LEONIDA_DEPTH_TWINS=stencil` only those of formats with a stencil plane, `LEONIDA_DEPTH_TWINS=nodepth` none for the depth planes of such formats. |
 | `LEONIDA_DIRECT_WRITES` | see the code |  |  |  | `leonida-gpu/host.rs` | `LEONIDA_DIRECT_WRITES=0` writes as before. |
 | `LEONIDA_DISPLAY_MODE` | see the code |  |  |  | `leonida-gpu/dxgi.rs` | `LEONIDA_DISPLAY_MODE=WxH` if set (as a console reports the television it is plugged into: a Series X on a 1080p set lists a 1080p mode), else 3840x2160. shortcut: not yet the host display's own size by default; make it... |
@@ -308,6 +310,7 @@ and [how to measure frame rates](../../docs/measuring_fps.md) before trying one.
 | `LEONIDA_HEAP_SYNC_ASIDE` | see the code |  |  |  | `leonida-gpu/descriptor.rs` | Whether a submission's [`sync_heaps`] is done by a thread of its own beside the rest of the preparing (`LEONIDA_HEAP_SYNC_ASIDE=0`: in front of it, as before). |
 | `LEONIDA_HEAP_SYNC_EARLY` | see the code |  |  |  | `leonida-gpu/descriptor.rs` | How long that thread waits for a submission before it makes a round of its own (`LEONIDA_HEAP_SYNC_EARLY=&lt;ms&gt;`, 4 if not given; `0`: none). |
 | `LEONIDA_HEAP_TEXTURES` | see the code |  |  |  | `leonida-gpu/draw.rs` | `LEONIDA_HEAP_TEXTURES=0` turns it off. |
+| `LEONIDA_HEAT_HAZE` | see the code |  |  |  | `leonida-gpu/shader_cache.rs` +1 | ... `postfx`), each kept unless its switch is `0` or `off`: - `LEONIDA_HEAT_HAZE=0`: no heat shimmer (the early composite and the in-scattering programs take their own no-haze path; the sky and the atmosphere stay); - `LEON... |
 | `LEONIDA_HELD_GREY` | off unless set and not `0` | yes |  |  | `leonida-gpu/descriptor/host.rs` +1 | `LEONIDA_HELD_GREY=1`; off by default (unset or `0`: null, as before). |
 | `LEONIDA_HELD_LEVELS` | see the code |  |  |  | `leonida-gpu/resource.rs` | Whether a texture the title places in memory is read, kept and uploaded from the first level its views show on (`LEONIDA_HELD_LEVELS=0`: whole, as before). |
 | `LEONIDA_HELD_RESCHEDULE` | on, `0` turns it off | yes |  |  | `leonida-gpu/descriptor/host.rs` | ...ken by [`TextureQueue::room`] before its own look was due (`LEONIDA_HELD_RESCHEDULE=0`: left in, as before).... |
@@ -407,6 +410,7 @@ and [how to measure frame rates](../../docs/measuring_fps.md) before trying one.
 | `LEONIDA_MESH_TEST` | see the code |  |  |  | `leonida-gpu/draw.rs` +1 | An experiment on mesh draws (`LEONIDA_MESH_TEST`): 1 for `skip` (none is issued), 2 for `scissor` (each runs its shaders but rasterises one pixel), 0 otherwise. |
 | `LEONIDA_METER_BESIDE` | on, `0` turns it off | yes |  | yes | `leonida-gpu/host.rs` | `LEONIDA_METER_BESIDE` (on unless `0`): the frame meter's lines of each second are made on a thread of their own instead of in the present, on the line's thread, which the frame waits for. |
 | `LEONIDA_MIN_LOD_KEPT` | on, `0` turns it off | yes |  |  | `leonida-gpu/tiles.rs` | `LEONIDA_MIN_LOD_KEPT=0`: reduced by as many levels as the view's start moved, as before (`LEONIDA_AB` can flip it for the views made from then on). |
+| `LEONIDA_MIP_BIAS` | see the code |  |  |  | `leonida-gpu/lib.rs` +1 | polaris-port: `LEONIDA_MIP_BIAS`, ported from VODKA. |
 | `LEONIDA_NAN_SCRUB` | see the code |  | yes |  | `leonida-gpu/host/menu.rs` +4 | `LEONIDA_NAN_SCRUB=1` (off by default): see `Lower::scrub_nan`. |
 | `LEONIDA_NULL_SAMPLER_LINEAR` | see the code |  |  |  | `leonida-gpu/descriptor/host.rs` +1 | LOCAL (11/26, `LEONIDA_NULL_SAMPLER_LINEAR=1`): a linear one instead. |
 | `LEONIDA_OPEN_ONE_VIEW` | on, `0` turns it off | yes |  |  | `leonida-gpu/watch.rs` | Whether a write fault opens the view that was written and leaves the page's other views read-only, not clean any more (`LEONIDA_OPEN_ONE_VIEW=0`: opens them all, as before). |
@@ -622,6 +626,7 @@ and [how to measure frame rates](../../docs/measuring_fps.md) before trying one.
 | `LEONIDA_VIEW_INLINE` | see the code |  |  |  | `leonida-gpu/descriptor.rs` +1 | `LEONIDA_VIEW_INLINE=0`: every view is an entry, as before. |
 | `LEONIDA_VIEW_THREADS` | see the code |  |  |  | `leonida-gpu/land.rs` | Calls `f` with every number below `count`, on this thread and on threads kept for making descriptors (`LEONIDA_VIEW_THREADS`, 4 with this one, 6 for records; 1: on this one alone). |
 | `LEONIDA_VIEW_THREADS_WIDE` | see the code | yes |  | yes | `leonida-gpu/land.rs` | Threads of the pool for the views picked by index ([`each_view`]): as before, and with `LEONIDA_VIEW_THREADS_WIDE=1`. |
+| `LEONIDA_VIGNETTE` | see the code |  |  |  | `leonida-gpu/shader_cache.rs` +1 | ...F_FIELD=0`: no depth of field blur, everything in focus; - `LEONIDA_VIGNETTE=0`: the final composite's corners not darkened; - `LEONIDA_DARK_EDGES=0`: the screen gradient behind the dark top, bottom and sides left out.... |
 | `LEONIDA_VIPATCH_NO_VIGNETTE` | see the code |  |  |  | `leonida-gpu/host/menu.rs` +1 |  |
 | `LEONIDA_VOLUME_VIEWS` | see the code |  |  |  | `leonida-gpu/descriptor/host.rs` | ...ead as a volume, levels that are not there), this says so. `LEONIDA_VOLUME_VIEWS=0`: not.... |
 | `LEONIDA_WAIT_ASK` | see the code |  |  |  | `leonida-gpu/list.rs` | `LEONIDA_WAIT_ASK=1` asks first, as before. |

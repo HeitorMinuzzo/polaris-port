@@ -100,6 +100,7 @@ mod lds_init;
 mod lower;
 mod mesh_counts;
 mod own_bits;
+mod postfx;
 #[cfg(all(test, windows))]
 mod permlane_tests;
 mod rect;
@@ -147,6 +148,7 @@ pub fn position_row(dxil: &[u8]) -> Option<u32> {
     signature(c.part(FourCC::OSG1)?.data).ok()?.into_iter().find(|e| e.kind == 3)?.row
 }
 pub use bary::barycentric_gs;
+pub use postfx::{Strips, postfx_strips_for, with_postfx_strips};
 pub use rect::rect_list_gs;
 pub use shader::{
     MEMORY_FAULTS, MEMORY_PAGES, MEMORY_READ_ONLY, MESH_EMU_CONSTANTS, MESH_EMU_SPACE, MESH_PAYLOAD_BYTES, mesh_payload, ROOT_CBV_SPACE, SAMPLER_SPACE, SLOT_FAULTS, SLOT_MEMORY, SLOT_STRIDES, SLOT_TLAS_BASE, SLOT_TLAS_MAX,
@@ -828,7 +830,7 @@ fn translate_plain(container: &[u8]) -> Result<HostShader, ShaderError> {
         .part(FourCC::DXIL)
         .or(c.part(FourCC::ACCC))
         .ok_or(ShaderError::Malformed("no DXIL part"))?;
-    let native = crate::native_programs(dxil.data)?
+    let mut native = crate::native_programs(dxil.data)?
         .into_iter()
         .find(|p| {
             matches!(
@@ -840,6 +842,9 @@ fn translate_plain(container: &[u8]) -> Result<HostShader, ShaderError> {
             offset: 0,
             what: "a container without a vertex, pixel, compute or mesh program",
         })?;
+    // polaris-port: the screen effects [`with_postfx_strips`] leaves out, in the console code before
+    // anything reads it (VODKA's `translate_for_host`).
+    postfx::apply(&mut native);
     let p = crate::spill::build(&native)?;
     // Structurisation first: tracing per-lane descriptors needs it (its
     // failure is reported after the earlier stages').

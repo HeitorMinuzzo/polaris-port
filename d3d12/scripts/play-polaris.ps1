@@ -169,6 +169,16 @@
 # -MipBias X      X added to the LOD bias of the title's samplers (LEONIDA_MIP_BIAS; VODKA): 1 reads textures a
 #                 level smaller, less memory traffic for the RX 580, blurrier; 0.5 half of that. Shadows and point
 #                 samplers are kept, and the shaders' immediate samplers too. The log says how many changed.
+# -ShadowMesh P   the emulated mesh draws into far shadow cascades left out (LEONIDA_SKIP_SHADOW_MESH; Vodka
+#                 Legacy): 'far' keeps the first two cascades, 'keep=N' the first N, 'all' none, 'off' every one. A
+#                 depth-only pass into a square viewport counts as a cascade (its array slice, or its tile in the
+#                 atlas). The shadows of meshes far off go; the plain draws' stay. The log counts what was left out.
+#                 -AbShadowMesh   the same by turns of 10 s in one run (LEONIDA_EXP_SHADOW_MESH; -ShadowMesh's policy, 'far'
+#                 if none): what the far cascades' mesh draws cost.
+# -MeshDepthOnly  emulated mesh pipelines without a pixel program or render target (shadow maps, depth passes) take
+#                 the mesh program's depth-only compute form (LEONIDA_MESH_DEPTH_ONLY=1; after Vodka Legacy's depth
+#                 packing): each vertex's position alone in the output buffer, read back alone. The log's "host mesh
+#                 pipeline, emulated" lines say depth_only=true for those. Translated again at the first start.
 # -Record         records one frame for `leonida replay` (docs/replay.md; LEONIDA_RECORD) into
 #                 %LOCALAPPDATA%\Leonida\captures\capture-<n>: when the file captures\go appears
 #                 (rx580\Gravar-Agora.cmd makes it), or -RecordAt seconds after the start. ~9 GB; the game stands
@@ -221,6 +231,9 @@ param(
     [switch]$AbPresents,
     [switch]$Record,
     [ValidateRange(0, 3600)][int]$RecordAt = 0,
+    [ValidatePattern('^(|off|far|all|keep=[0-9])$')][string]$ShadowMesh = '',
+    [switch]$AbShadowMesh,
+    [switch]$MeshDepthOnly,
     [switch]$NoHeatHaze,
     [switch]$NoDepthOfField,
     [switch]$NoDarkEdges,
@@ -345,6 +358,18 @@ if ($Record) {
     if ($RecordAt -gt 0) { $weak.LEONIDA_RECORD_AT = "$RecordAt" }
     $when = if ($RecordAt -gt 0) { "$RecordAt s after the start" } else { 'when Gravar-Agora.cmd makes the go file' }
     Write-Host "-Record: one frame recorded into $captures, $when (LEONIDA_RECORD)"
+}
+if ($ShadowMesh) {
+    $weak.LEONIDA_SKIP_SHADOW_MESH = $ShadowMesh
+    Write-Host "-ShadowMesh: $ShadowMesh (LEONIDA_SKIP_SHADOW_MESH): mesh draws into far shadow cascades left out"
+}
+if ($AbShadowMesh) {
+    $weak.LEONIDA_AB = if ($weak.LEONIDA_AB) { $weak.LEONIDA_AB + ',LEONIDA_EXP_SHADOW_MESH' } else { '10,LEONIDA_EXP_SHADOW_MESH' }
+    Write-Host '-AbShadowMesh: the far shadow cascades lose their mesh draws in turns of 10 s (LEONIDA_EXP_SHADOW_MESH on: left out)'
+}
+if ($MeshDepthOnly) {
+    $weak.LEONIDA_MESH_DEPTH_ONLY = '1'
+    Write-Host '-MeshDepthOnly: depth-only mesh passes write and read the positions alone (LEONIDA_MESH_DEPTH_ONLY)'
 }
 if ($NoHeatHaze) { $weak.LEONIDA_HEAT_HAZE = '0' }
 if ($NoDepthOfField) { $weak.LEONIDA_DEPTH_OF_FIELD = '0' }

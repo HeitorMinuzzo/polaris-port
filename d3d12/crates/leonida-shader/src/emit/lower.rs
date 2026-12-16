@@ -2109,6 +2109,50 @@ pub(crate) fn place_plain_inputs(inputs: &mut [SigElement]) -> Result<(), Why> {
     Ok(())
 }
 
+thread_local! {
+    /// See [`with_mesh_depth_only`].
+    static MESH_DEPTH_ONLY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// polaris-port, after Vodka Legacy's mesh depth packing (cgz12345, GPL-3.0-or-later): mesh
+/// programs emulated inside `f` on this thread ([`emulate_mesh`]) take their depth-only form,
+/// for a pipeline with no pixel program and no render target (shadow maps, depth passes): the
+/// compute form writes each vertex's position alone (four dwords a vertex, no per-primitive
+/// outputs), the vertex shader reads it alone. A group's slot shrinks to its indices and
+/// positions, and with it what the card writes and reads back. Taken only where the position
+/// is the one output that reaches the rasterizer ([`depth_only_row`]); otherwise the form is
+/// the plain one, whose larger `group_bytes` tells the caller.
+pub fn with_mesh_depth_only<R>(f: impl FnOnce() -> R) -> R {
+    struct Restore(bool);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            MESH_DEPTH_ONLY.set(self.0);
+        }
+    }
+    let _restore = Restore(MESH_DEPTH_ONLY.replace(true));
+    f()
+}
+
+fn mesh_depth_only() -> bool {
+    MESH_DEPTH_ONLY.get()
+}
+
+/// The signature row of the position of a mesh program with vertex outputs `outputs` and
+/// per-primitive ones `prims`, if its depth-only form can be taken: one position of four float
+/// columns from column 0, every other vertex output a plain attribute (no clip or cull
+/// distance, nothing else the rasterizer reads), every per-primitive one too.
+fn depth_only_row(outputs: &[SigElement], prims: &[SigElement]) -> Option<u32> {
+    let mut positions = outputs.iter().filter(|e| e.kind == 3);
+    let position = positions.next()?;
+    if positions.next().is_some() || position.col != 0 || position.cols != 4 || position.comp != 9 {
+        return None;
+    }
+    let row = position.row?;
+    let plain = |e: &SigElement| e.kind == 0;
+    let shares_row = outputs.iter().any(|e| e.kind != 3 && e.row == Some(row));
+    (!shares_row && outputs.iter().all(|e| e.kind == 3 || plain(e)) && prims.iter().all(plain)).then_some(row)
+}
+
 static EMULATE_MESH: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// polaris-port: tells the translator that the host has no mesh shaders (AMD Polaris and Vega,
@@ -2156,6 +2200,9 @@ struct MeshEmu {
     /// With [`mesh_emu_indexed`]: the byte this group's indices start at, and its vertex 0's
     /// number (`slot * max_vertices`).
     indices: Option<(V, V)>,
+    /// The depth-only form ([`with_mesh_depth_only`]): the signature row of the position, the
+    /// one output kept, at row 0 of a vertex's four dwords; no per-primitive outputs.
+    depth_only: Option<u32>,
 }
 
 /// polaris-port: an emulated mesh program's place in the output buffer and its outputs, kept
@@ -3504,6 +3551,7 @@ impl<'a> Lower<'a> {
                 s.wave_undeclared = !wave_declared(wave, group);
                 // two console waves to a host wave, each in its half
                 s.pair32 = s.wave_undeclared && wave == 32 && group > 32 && wave32_pairs();
+                s.mixed_waves = s.wave_undeclared && wave == 32 && group > 32 && (wave32_pairs() || wave32_shared());
             }
         }
         // Console groups of 32 threads run several to a host group (`group_pack`), where nothing
@@ -4753,8 +4801,13 @@ impl<'a> Lower<'a> {
         let mesh_emulation = match self.emu.take() {
             Some(emu) => {
                 // A compute program from here on: its outputs go to the vertex shader.
-                let outputs = std::mem::take(&mut self.s.outputs);
-                let prims = std::mem::take(&mut self.s.prims);
+                let mut outputs = std::mem::take(&mut self.s.outputs);
+                let mut prims = std::mem::take(&mut self.s.prims);
+                if let Some(position) = emu.depth_only {
+                    outputs.retain(|e| e.row == Some(position));
+                    outputs.iter_mut().for_each(|e| e.row = Some(0));
+                    prims.clear();
+                }
                 self.s.mesh = None;
                 Some(mesh_emu_vs(&emu, outputs, prims))
             }
@@ -7791,7 +7844,11 @@ impl<'a> Lower<'a> {
         let threads = self.s.threads.expect("a mesh program")[0];
         let (max_vertices, max_primitives) = (mesh.max_vertices.min(threads), mesh.max_primitives.min(threads));
         let rows = |els: &[SigElement]| els.iter().filter_map(|e| e.row).map(|r| r + 1).max().unwrap_or(0);
-        let (vertex_dwords, prim_dwords) = (rows(&self.s.outputs) * 4, rows(&self.s.prims) * 4);
+        let depth_only = mesh_depth_only().then(|| depth_only_row(&self.s.outputs, &self.s.prims)).flatten();
+        let (vertex_dwords, prim_dwords) = match depth_only {
+            Some(_) => (4, 0),
+            None => (rows(&self.s.outputs) * 4, rows(&self.s.prims) * 4),
+        };
         let verts_at = 4 * max_primitives;
         let prims_at = verts_at + 4 * max_vertices * vertex_dwords;
         let group_bytes = prims_at + 4 * max_primitives * prim_dwords;
@@ -7844,6 +7901,7 @@ impl<'a> Lower<'a> {
             base,
             in_bounds,
             indices,
+            depth_only,
         });
     }
 
@@ -16329,10 +16387,15 @@ impl<'a> Lower<'a> {
                 x = self.as_int(f);
             }
             let emulating = self.emu.is_some();
+            let depth_only = self.emu.as_ref().and_then(|e| e.depth_only);
             let el = &mut elements(self, primitive)[id];
             el.usage |= 1 << col;
             if emulating {
-                let place = el.row.map(|row| row * 4 + u32::from(el.col + col));
+                let place = match depth_only {
+                    // (the depth-only form: the position alone, at row 0)
+                    Some(position) => el.row.filter(|&r| r == position && !primitive).map(|_| u32::from(el.col + col)),
+                    None => el.row.map(|row| row * 4 + u32::from(el.col + col)),
+                };
                 // polaris-port: run as compute, the lane's vertex or primitive in the output
                 // buffer, a dword a channel at its signature row and column.
                 let Some(word) = place else {

@@ -143,6 +143,27 @@ pub(crate) fn host_shader_masked(container: &[u8], mask: PixelMask) -> Result<Ho
     host_shader_as(container, Some(mask))
 }
 
+/// polaris-port: the depth-only form of an emulated mesh program's translation
+/// (`leonida_shader::emit::with_mesh_depth_only`, `LEONIDA_MESH_DEPTH_ONLY`), cached apart from
+/// its plain one. Nothing of the program's own forms or strips changes with it.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn host_shader_depth_only(container: &[u8]) -> Result<HostShader, String> {
+    let forms = forms_for(container);
+    let translate = |c: &[u8]| {
+        leonida_shader::emit::with_mesh_depth_only(|| leonida_shader::emit::with_forms_for(forms, || leonida_shader::emit::translate(c)))
+            .map_err(|e| e.to_string())
+    };
+    match CACHE.get() {
+        Some(cache) => {
+            let mut hash = blake3::Hasher::new();
+            hash.update(&key_for(build(), forms));
+            hash.update(b"emulated mesh program, depth-only form");
+            cached(cache, hash.finalize().as_bytes(), container, translate)
+        }
+        None => translate(container),
+    }
+}
+
 fn host_shader_as(container: &[u8], mask: Option<PixelMask>) -> Result<HostShader, String> {
     let forms = forms_for(container);
     // (the same strips for the key and for a translation on a miss)

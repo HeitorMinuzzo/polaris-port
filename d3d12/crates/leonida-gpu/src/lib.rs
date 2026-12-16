@@ -119,6 +119,8 @@ mod sampler;
 #[cfg(windows)]
 mod mip_bias;
 #[cfg(windows)]
+mod shadow_skip;
+#[cfg(windows)]
 pub mod shader_cache;
 #[cfg(windows)]
 mod memory;

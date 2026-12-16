@@ -115,3 +115,36 @@ as one dispatch" counts both. Tested on WARP against the converters one by one (
 warp_joined_converter_matches_one_by_one`: the same commands, tables and budget; it fails when the shader ignores an
 execution's offset). Not measured in the game yet: `scripts/rx580/Teste-MeshJuntoAB.cmd` (joined and one by one by
 turns of 10 s in one run, with the `cableshadow` group by turns too).
+
+## From Vodka Legacy (2026-12-16)
+
+Vodka Legacy (cgz12345, GPL-3.0-or-later) is a community fork of LARP and Vodka for cards without mesh shaders
+(Pascal, RDNA 1). Its own README lists Polaris as not stable (an RX 570 hangs), so nothing was taken whole; three of
+its ideas were brought over, each behind a switch, off by default:
+
+- **Far shadow cascades without mesh draws (`LEONIDA_SKIP_SHADOW_MESH`, `-ShadowMesh far|keep=N|all`,
+  `-AbShadowMesh` / `LEONIDA_EXP_SHADOW_MESH`; `crate::shadow_skip`).** An emulated mesh draw (direct or indirect)
+  into a pass of depth alone with a square viewport is taken for a shadow cascade: its number is the depth view's
+  first array slice, or the viewport's tile in the depth texture. Cascades from `keep` on (2 for `far`) lose their mesh
+  draws; plain draws are never left out. The log counts the cascade draws seen and left out, with the last one's
+  texture and viewport, to check the guess at the game's layout. Unit tests for the policy and the cascade number. Not
+  measured in the game yet: `scripts/rx580/Teste-SombrasAB.cmd`.
+- **Depth-only form (`LEONIDA_MESH_DEPTH_ONLY=1`, `-MeshDepthOnly`).** For an emulated pipeline with no pixel program and
+  no render target, the mesh program is translated again with `emit::with_mesh_depth_only`: the compute form writes
+  each vertex's position alone (four dwords at row 0, no per-primitive outputs) and the vertex shader reads it alone.
+  Taken only where the position is the one output the rasterizer reads (no clip or cull distances, no system value
+  but the position), where the slot shrinks, and where the form binds exactly what the plain one binds (it runs under
+  the plain one's root signature). Tested: the slot of a program with an attribute (32 x 4 + 32 x 32 bytes to
+  32 x 4 + 32 x 16), dxil.dll takes both modules, and the triangle draws on the RX 580 and on WARP, plain, indexed and
+  culled (`emit::tests::emulated_mesh_triangles_draw_as_mesh_ones`). `leonida translate` takes `LEONIDA_HOST_MESH=0`
+  (mesh programs emulated) and `LEONIDA_MESH_DEPTH_ONLY=1` to check every program offline.
+- **Heap indices of two console waves in one host wave are non-uniform (always on; `Shader::mixed_waves`).** Vodka
+  Legacy's logical waves of 32 on wave64-only cards are what `LEONIDA_WAVE32_PAIRS` already does; the difference found
+  was that it marks every descriptor heap index not a constant `NonUniformResourceIndex` in such programs. Ours marked
+  none: the 12 console wave32 programs in groups over 32 threads (both TAA2 resolves, the screen probes' resolve, the
+  light probe sort, the sticky lips, the fog's local lights, the water's particles and five water tessellation
+  programs) had 0 of their heap handles non-uniform, now all. A value the console keeps in a scalar register, one for
+  its wave, can differ between the halves of a host wave; without the mark AMD's driver makes the handle from one
+  lane's index and the other half reads another view. This applies under `-Wave32Shared` (the launchers' default)
+  and `-Wave32Pairs` alike. A candidate for `-Wave32Pairs`' white blobs at the sunlit prison window (2026-12-04), not
+  proven: run `Teste-Wave32Pares.cmd` looking at that window again.

@@ -6,7 +6,7 @@ It says which names exist and what the code's own comments say of them. It is **
 settings and says nothing of what a switch gains: for that read [findings.md](findings.md) first,
 and [how to measure frame rates](../../docs/measuring_fps.md) before trying one.
 
-733 names; 693 have a sentence of a comment below, the others no comment or only a bare list.
+737 names; 695 have a sentence of a comment below, the others no comment or only a bare list.
 
 - **Kind**: how the code reads it, where that can be told. "see the code" is a number, a path, a list or a
   switch read some other way; its default is not given here.
@@ -42,6 +42,7 @@ and [how to measure frame rates](../../docs/measuring_fps.md) before trying one.
 | `LEONIDA_HOST_BARYCENTRICS` | see the code |  |  |  | `leonida/translate.rs` | `LEONIDA_HOST_BARYCENTRICS=0`: as for a host without barycentrics (AMD Polaris), as the runtime does on such a card; pairs then get the stage that writes them. |
 | `LEONIDA_HOST_GCN` | see the code |  |  |  | `leonida/translate.rs` | `LEONIDA_HOST_GCN=1`: as for an AMD GCN card, waves of 64 alone (`LEONIDA_GCN_FLOAT`). |
 | `LEONIDA_HOST_MAX_WAVE` | see the code |  |  |  | `leonida/translate.rs` | `LEONIDA_HOST_MAX_WAVE=32`: translate as for a host whose waves have at most 32 lanes (as the runtime does on such a card). |
+| `LEONIDA_HOST_MESH` | see the code |  |  |  | `leonida/translate.rs` | `LEONIDA_HOST_MESH=0`: as for a host without mesh shaders (AMD Polaris): mesh programs are emulated, a compute form and a vertex shader (`leonida_shader::emit::set_emulate_mesh`); with `LEONIDA_MESH_DEPTH_ONLY=1` too, in... |
 | `LEONIDA_HOST_MIN_WAVE` | see the code |  |  |  | `leonida/translate.rs` | `LEONIDA_HOST_MIN_WAVE=64`: as for a host whose waves are 64 lanes only (AMD GCN) |
 | `LEONIDA_HOST_RDNA` | see the code |  |  | yes | `leonida/translate.rs` | `LEONIDA_HOST_RDNA=1`: as for an AMD RDNA card (`LEONIDA_RDNA_FLOAT`). |
 | `LEONIDA_HOST_WAVE` | see the code |  |  | yes | `leonida/main.rs` | Set `LEONIDA_HOST_WAVE` and `LEONIDA_VIEW_LIMIT` to what the run's log says of the host. |
@@ -50,6 +51,7 @@ and [how to measure frame rates](../../docs/measuring_fps.md) before trying one.
 | `LEONIDA_KEYS` | see the code |  |  |  | `leonida/leonida.rs` +2 | The scripted keys (`LEONIDA_KEYS`) also press the first pad's buttons, by the stand-in pad's table: with a real pad connected the stand-in is not there, and a title that listens to the pad (the title's start screen) saw... |
 | `LEONIDA_KEYS_FILE` | see the code |  |  |  | `leonida/player_find.rs` +2 | Then, for `&lt;seconds&gt;`, it reads every candidate's position every `LEONIDA_PLAYER_INTERVAL_MS` (250) together with the keys held at that moment (the file `LEONIDA_KEYS_FILE` names). |
 | `LEONIDA_LUA` | see the code |  |  |  | `leonida/run.rs` +2 | `LEONIDA_LUA=0` turns it all off: no thread, and a present pays one atomic load in [`tick`]. |
+| `LEONIDA_MESH_DEPTH_ONLY` | see the code |  |  |  | `leonida/translate.rs` +4 | ...ex shader (`leonida_shader::emit::set_emulate_mesh`); with `LEONIDA_MESH_DEPTH_ONLY=1` too, in their depth-only form (`with_mesh_depth_only`).... |
 | `LEONIDA_NATIVE_ALL` | see the code |  |  |  | `leonida/native_scan.rs` | ... handlers for a run to be listed and to enter the union. - `LEONIDA_NATIVE_ALL=1`: also scan read-only and image-backed memory (the default is private/mapped memory a program can write to). - `LEONIDA_NATIVE_LOOSE=1`: a... |
 | `LEONIDA_NATIVE_LOOSE` | see the code |  |  |  | `leonida/native_scan.rs` | ...efault is private/mapped memory a program can write to). - `LEONIDA_NATIVE_LOOSE=1`: a pointer into code counts even when the target is not a function start (the default needs a `.pdata` function start, or a 16-aligned b... |
 | `LEONIDA_NATIVE_MIN_DISTINCT` | see the code |  |  |  | `leonida/native_scan.rs` | Tuning, all optional: - `LEONIDA_NATIVE_MIN_RUN` (default 64): fewest array elements in a run. - `LEONIDA_NATIVE_MIN_DISTINCT` (default 200): fewest distinct handlers for a run to be listed and to enter the union. - `LEO... |
@@ -636,7 +638,7 @@ and [how to measure frame rates](../../docs/measuring_fps.md) before trying one.
 | `LEONIDA_WAIT_RESIDENT` | see the code |  |  |  | `leonida-gpu/host.rs` | Whether new memory is made resident, and waited for, before anything can name it (on by default; `LEONIDA_WAIT_RESIDENT=0`: as before). |
 | `LEONIDA_WALLS_TRACE` | see the code |  |  |  | `leonida-gpu/host.rs` +1 | The walls trace (`LEONIDA_WALLS_TRACE=1` or `2`; off by default): log lines that say what the title's CPU was given while it decided whether the camera is in a room. |
 | `LEONIDA_WAVE32_PAIRS_FOR` | see the code |  |  |  | `leonida-gpu/shader_cache.rs` +1 | `LEONIDA_WAVE32_PAIRS_FOR=&lt;hash&gt;,&lt;hash&gt;`: these programs' console waves of 32 kept to their halves of a 64-lane host wave (`FormsFor::wave32_pairs`), the others as the switches say (with `LEONIDA_WAVE32_SHARED=1`: one pr... |
-| `LEONIDA_WAVE32_SHARED` | see the code |  |  |  | `leonida-gpu/shader_cache.rs` +2 | Pixel programs only: a compute program here may hold two console waves in one host wave (`LEONIDA_WAVE32_SHARED`). |
+| `LEONIDA_WAVE32_SHARED` | see the code |  |  |  | `leonida-gpu/shader_cache.rs` +3 | Pixel programs only: a compute program here may hold two console waves in one host wave (`LEONIDA_WAVE32_SHARED`). |
 | `LEONIDA_WAVE_DEEP_SKIPS` | see the code |  |  |  | `leonida-gpu/shader_cache.rs` +1 | (`LEONIDA_WAVE_DEEP_SKIPS=0` and `LEONIDA_WAVE_WIDE=0` turn the two off.) |
 | `LEONIDA_WAVE_LDS_LOOSE` | see the code |  |  | yes | `leonida-gpu/shader_cache.rs` +1 | Leonida, last of all, only with `LEONIDA_WAVE_LDS_LOOSE=1`: LDS read and written inside one lane-branch region, the host waves meeting only around it (`lower::with_lds_loose`, approximate). |
 | `LEONIDA_WAVE_LOCAL` | see the code |  |  |  | `leonida-gpu/shader_cache.rs` +1 | `LEONIDA_WAVE_LOCAL=idiom` refuses those instead. |
@@ -795,8 +797,10 @@ and [how to measure frame rates](../../docs/measuring_fps.md) before trying one.
 
 | Name | Kind | A/B | L | F | Named in | In the code's words |
 |---|---|---|---|---|---|---|
+| `LEONIDA_EXP_SHADOW_MESH` | see the code |  |  |  | `scripts/play-polaris.ps1` |  |
 | `LEONIDA_HAIR_SHADOW_MASKS` | see the code |  | yes |  | `scripts/play-nvidia.ps1` |  |
 | `LEONIDA_SKIP_RT_RESOLVE` | see the code |  |  |  | `scripts/play-nvidia.ps1` |  |
+| `LEONIDA_SKIP_SHADOW_MESH` | see the code |  |  |  | `scripts/play-polaris.ps1` |  |
 | `LEONIDA_TITLE_GRAPHICS` | see the code |  |  | yes | `scripts/play-nvidia.ps1` |  |
 | `LEONIDA_WATER_TRANSMISSION` | see the code |  | yes | yes | `scripts/play-nvidia.ps1` +1 |  |
 

@@ -258,6 +258,12 @@ pub fn run(
     leonida_shader::emit::set_host_rdna(std::env::var_os("LEONIDA_HOST_RDNA").is_some_and(|v| v == "1"));
     // `LEONIDA_HOST_GCN=1`: as for an AMD GCN card, waves of 64 alone (`LEONIDA_GCN_FLOAT`).
     leonida_shader::emit::set_host_gcn(std::env::var_os("LEONIDA_HOST_GCN").is_some_and(|v| v == "1"));
+    // `LEONIDA_HOST_MESH=0`: as for a host without mesh shaders (AMD Polaris): mesh programs are
+    // emulated, a compute form and a vertex shader (`leonida_shader::emit::set_emulate_mesh`); with
+    // `LEONIDA_MESH_DEPTH_ONLY=1` too, in their depth-only form (`with_mesh_depth_only`).
+    if std::env::var_os("LEONIDA_HOST_MESH").is_some_and(|v| v == "0") {
+        leonida_shader::emit::set_emulate_mesh(true);
+    }
     // `LEONIDA_HOST_BARYCENTRICS=0`: as for a host without barycentrics (AMD Polaris), as the
     // runtime does on such a card; pairs then get the stage that writes them.
     if std::env::var_os("LEONIDA_HOST_BARYCENTRICS").is_some_and(|v| v == "0") {
@@ -625,7 +631,13 @@ fn translate_programs(container: &Container, programs: Vec<NativeProgram>, examp
                 if let (Some(r), Some(i), Some(s)) = (res, raised, structured) {
                     let label = || format!("{} {:?}", example(), p.stage);
                     *counter(t, p.stage, 0) += 1;
-                    match emit::emit(container, &p, &program, &s, &i, &r) {
+                    let depth_only = std::env::var_os("LEONIDA_MESH_DEPTH_ONLY").is_some_and(|v| v == "1");
+                    let emitted = if depth_only {
+                        emit::with_mesh_depth_only(|| emit::emit(container, &p, &program, &s, &i, &r))
+                    } else {
+                        emit::emit(container, &p, &program, &s, &i, &r)
+                    };
+                    match emitted {
                         Ok(shader) => {
                             census_line(&label(), &p, &program, &shader);
                             *counter(t, p.stage, 1) += 1;

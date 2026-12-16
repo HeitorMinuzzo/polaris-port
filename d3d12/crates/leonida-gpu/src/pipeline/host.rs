@@ -1295,7 +1295,18 @@ impl HostPipeline {
         };
         let host = host()?;
         let t = ms.translated()?;
-        let emu = t.host.mesh_emulation.as_ref()?;
+        // polaris-port (`LEONIDA_MESH_DEPTH_ONLY=1`): no pixel program and no render target, the
+        // compute form that writes the positions alone, where it has a smaller slot and binds
+        // what the plain one binds (the root signature below is the plain one's).
+        let depth_only = (ps.is_none() && g.targets.NumRenderTargets == 0 && mesh_depth_only_on())
+            .then(|| crate::shader_cache::host_shader_depth_only(&ms.container).ok())
+            .flatten()
+            .filter(|d| same_bindings(d, &t.host))
+            .filter(|d| {
+                d.mesh_emulation.as_ref().zip(t.host.mesh_emulation.as_ref()).is_some_and(|(a, b)| a.group_bytes < b.group_bytes)
+            });
+        let ms_host = depth_only.as_ref().unwrap_or(&t.host);
+        let emu = ms_host.mesh_emulation.as_ref()?;
         let aniso = crate::sampler::aniso_point_mip(&host.device);
         let bytecode = |b: &[u8]| D3D12_SHADER_BYTECODE { pShaderBytecode: b.as_ptr().cast(), BytecodeLength: b.len() };
         let refused = |what: &str, e: windows::core::Error| {
@@ -1324,10 +1335,10 @@ impl HostPipeline {
         let desc = D3D12_COMPUTE_PIPELINE_STATE_DESC {
             // SAFETY: a borrowed pointer the description never releases.
             pRootSignature: unsafe { std::mem::transmute_copy(&cs_root) },
-            CS: bytecode(&t.host.dxil),
+            CS: bytecode(&ms_host.dxil),
             ..Default::default()
         };
-        let name = super::library::name("mesh emulated compute", &cs_blob, &[&t.host.dxil], "");
+        let name = super::library::name("mesh emulated compute", &cs_blob, &[&ms_host.dxil], "");
         let cs_pso = super::library::pipeline(
             library.name(&name).as_deref(),
             // SAFETY: the description points at live data.
@@ -1415,7 +1426,8 @@ impl HostPipeline {
         let plain_wanted = false;
         let plain = plain_wanted.then(|| make(&emu.vs)).flatten().map(|pso| (pso, root.clone()));
         let plain_too = plain.is_some();
-        tracing::info!(?shaders, max_primitives = emu.max_primitives, group_bytes = emu.group_bytes, indexed, plain_too, "host mesh pipeline, emulated");
+        let depth_only = depth_only.is_some();
+        tracing::info!(?shaders, max_primitives = emu.max_primitives, group_bytes = emu.group_bytes, indexed, plain_too, depth_only, "host mesh pipeline, emulated");
         crate::host::name(&pso, || format!("{shaders:?} emulated"));
         let name = format!("{shaders:?}");
         Some(HostPipeline {
@@ -1736,6 +1748,36 @@ pub(super) fn root_signature(
         made.insert(key.clone(), root.clone());
         Ok((root, key.1))
     }
+}
+
+/// polaris-port, after Vodka Legacy's mesh depth packing (cgz12345, GPL-3.0-or-later),
+/// `LEONIDA_MESH_DEPTH_ONLY=1` (off by default, a test): emulated mesh pipelines with no pixel
+/// program and no render target (shadow maps, depth passes) take the mesh program's depth-only
+/// compute form (`leonida_shader::emit::with_mesh_depth_only`): each vertex's position alone in
+/// the output buffer, read back alone. The log's "host mesh pipeline, emulated" lines say
+/// `depth_only` for those that took it.
+fn mesh_depth_only_on() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        let on = std::env::var_os("LEONIDA_MESH_DEPTH_ONLY").is_some_and(|v| v == "1");
+        if on {
+            tracing::info!("emulated mesh pipelines without pixel program take the depth-only form (LEONIDA_MESH_DEPTH_ONLY)");
+        }
+        on
+    })
+}
+
+/// Whether two translations of one program bind the same: the depth-only form runs under the
+/// plain one's root signature.
+fn same_bindings(a: &leonida_shader::emit::HostShader, b: &leonida_shader::emit::HostShader) -> bool {
+    a.user_data == b.user_data
+        && a.samplers == b.samplers
+        && a.static_samplers == b.static_samplers
+        && a.root_cbvs == b.root_cbvs
+        && a.root_srvs == b.root_srvs
+        && a.root_uavs == b.root_uavs
+        && a.root_indexed_views == b.root_indexed_views
+        && a.half_views == b.half_views
 }
 
 #[cfg(test)]

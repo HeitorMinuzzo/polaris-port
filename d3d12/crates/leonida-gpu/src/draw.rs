@@ -1178,6 +1178,9 @@ pub(crate) struct State {
     /// Leonida: the next bind of a mesh pipeline takes its form with the amplification stage
     /// (`crate::indirect::amplify`).
     amplified: bool,
+    /// polaris-port: the depth texture of a pass without render targets (width, height, the
+    /// view's first array slice), for [`crate::shadow_skip`].
+    depth_only: crate::shadow_skip::DepthTarget,
     /// What the host list has: pipeline, root signature, heaps.
     host_pipeline: usize,
     /// Graphics, compute.
@@ -2718,6 +2721,19 @@ impl State {
             formats[8] = bound_format(Some(*texture), record.depth_desc().as_ref().map(|d| d.Format));
         }
         self.target_formats = formats;
+        self.depth_only = match dsv.as_ref() {
+            Some((texture, record)) if views.is_empty() => {
+                // SAFETY: a live host texture.
+                let desc = unsafe { texture.GetDesc() };
+                let slice = record
+                    .depth_desc()
+                    .filter(|d| d.ViewDimension == D3D12_DSV_DIMENSION_TEXTURE2DARRAY)
+                    // SAFETY: the union member the dimension names.
+                    .map_or(0, |d| unsafe { d.Anonymous.Texture2DArray.FirstArraySlice });
+                Some((desc.Width as u32, desc.Height, slice))
+            }
+            _ => None,
+        };
         // Frame generation where the title upscales by itself: the G-buffer pass's depth and velocity
         // (`crate::fg::gbuffer`). The pass is the one with four or more targets, one of them two 16-bit floats
         // (DXGI format 34), and a depth target of that size.
@@ -5379,6 +5395,9 @@ impl State {
             crate::drops::note(Why::SkipList);
         }
         let emulated = !held && self.graphics_pipeline().is_some_and(|p| p.emulated.is_some());
+        if emulated && crate::shadow_skip::skip(self.depth_only, self.viewports.first()) {
+            return;
+        }
         let ran = !held
             && if emulated {
                 self.dispatch_emulated(list, x, mode)
@@ -7317,6 +7336,9 @@ impl State {
                 return false;
             };
             let p = bound;
+            if crate::shadow_skip::skip(self.depth_only, self.viewports.first()) {
+                return true;
+            }
             if !emulated_indirect_on() {
                 crate::drops::note(Why::SkipList);
                 why("indirect emulated mesh executions are switched off (LEONIDA_MESH_EMU_INDIRECT=0)");

@@ -469,6 +469,13 @@ pub(crate) struct Shader {
     /// ([`Self::op`]) keep to the lane's half: lane numbers are 0..32 in each, a ballot is the
     /// half's 32 bits ([`Self::ballot_words`]), a wave sum or the first lane the half's.
     pub pair32: bool,
+    /// polaris-port: a host wave may hold lanes of two console waves (the paired form above, or
+    /// `LEONIDA_WAVE32_SHARED`): a value the console holds in a scalar register, one for its
+    /// wave, may then differ between the halves of a host wave. Every descriptor heap index not
+    /// a constant is then marked non-uniform ([`Self::heap_handle_at`]), as Vodka Legacy's
+    /// logical waves of 32 do (cgz12345, GPL-3.0-or-later): without the mark AMD's driver makes
+    /// the handle from one lane's index, and the other half of the wave reads another view.
+    pub mixed_waves: bool,
     /// With [`Self::pair32`]: the lane in its half and whether it is the upper half.
     pair32_lane: Option<(V, V)>,
     /// Thread-group shared memory, in dwords.
@@ -539,6 +546,7 @@ impl Shader {
             wave_size: None,
             wave_undeclared: false,
             pair32: false,
+            mixed_waves: false,
             pair32_lane: None,
             lds_dwords: 0,
             program_lds_dwords: None,
@@ -1081,6 +1089,7 @@ impl Shader {
         props: (u32, u32),
         bounded: bool,
     ) -> V {
+        let nonuniform = nonuniform || self.mixed_waves && !matches!(index, V::Const(_));
         // polaris-port (`LEONIDA_HEAP_FIRST_LANE`, a pixel program's): an index without the non-uniform mark is read
         // as one value for the wave first, so the driver makes the handle from a scalar.
         let index = if self.pixel && !nonuniform && !matches!(index, V::Const(_)) && super::lower::heap_first_lane() {
@@ -1710,6 +1719,28 @@ impl Shader {
 mod tests {
     use super::super::bitcode::Term;
     use super::*;
+
+    /// polaris-port: with two console waves in a host wave ([`Shader::mixed_waves`]) a heap index not a
+    /// constant is non-uniform, whatever the lowering said; a constant one, and every one otherwise, as said.
+    #[test]
+    fn heap_indices_of_two_console_waves_in_a_host_wave_are_nonuniform() {
+        let count = |mixed: bool, constant: bool| {
+            let mut s = Shader::new(false);
+            s.mixed_waves = mixed;
+            let b = s.entry;
+            let index = if constant {
+                s.m.i32(5)
+            } else {
+                let (one, two) = (s.m.i32(1), s.m.i32(2));
+                s.m.bin(b, super::super::bitcode::Bin::Add, one, two)
+            };
+            s.heap_handle(b, index, false, false, (11, 0));
+            s.nonuniform_handles
+        };
+        assert_eq!(count(true, false), 1);
+        assert_eq!(count(true, true), 0);
+        assert_eq!(count(false, false), 0);
+    }
 
     /// Whether making a heap handle in a `pixel` program at a loaded index, with `LEONIDA_HEAP_FIRST_LANE` as
     /// `first_lane`, takes a wave operation (the index read as one value).

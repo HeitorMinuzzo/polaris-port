@@ -137,7 +137,7 @@ use crate::{ShaderError, io, ir, resource, structure};
 
 pub use bitcode::census;
 pub use sampler::StaticSampler;
-pub use lower::{PixelMask, emulate_mesh, host_settings, mesh_emu_indexed, mesh_emu_vs_for, mesh_emu_vs_indexed, needs_own_mesh_vs, set_emulate_mesh, set_host_barycentrics, set_host_inline_rt, set_host_max_wave, set_host_min_wave, set_host_gcn, set_host_nvidia, set_host_rdna, take_pack_why, with_pixel_mask};
+pub use lower::{PixelMask, emulate_mesh, host_settings, mesh_emu_indexed, mesh_emu_vs_for, mesh_emu_vs_indexed, needs_own_mesh_vs, set_emulate_mesh, set_host_barycentrics, set_host_inline_rt, set_host_max_wave, set_host_min_wave, set_host_gcn, set_host_nvidia, set_host_rdna, take_pack_why, with_mesh_depth_only, with_pixel_mask};
 
 /// The row of its output signature a translated vertex or mesh program (`dxil`, as [`translate`]
 /// makes it) writes `SV_Position` in: where a pixel program translated for the console's sample
@@ -3030,8 +3030,15 @@ mod tests {
 
     /// The triangle with its far corners at `reach` - 1.
     fn triangle_mesh_to(prim: u32, reach: f32) -> Result<HostShader, ShaderError> {
+        triangle_mesh_with(prim, reach, false)
+    }
+
+    /// [`triangle_mesh_to`]; `attribute`: a TEXCOORD output too (row 1, `exp param0` of the
+    /// position's registers), which only a pixel program would read.
+    fn triangle_mesh_with(prim: u32, reach: f32, attribute: bool) -> Result<HostShader, ShaderError> {
         // (the second corner's y comes out as 2 x its lane bit: half of it)
         let [x, y] = [reach.to_bits(), (reach / 2.0).to_bits()];
+        let param: &[u32] = if attribute { &[0xF800_020F, 0x0706_0504] } else { &[] };
         let words = [
             0xD765_0001u32, // v_mbcnt_lo_u32_b32 v1, -1, 0
             0x0001_00C1,
@@ -3053,8 +3060,11 @@ mod tests {
             0x0000_0009,
             0xF800_08CF, // exp pos0 v4, v5, v6, v7 done
             0x0706_0504,
-            0xBF81_0000, // s_endpgm
-        ];
+        ]
+        .into_iter()
+        .chain(param.iter().copied()) // exp param0 v4, v5, v6, v7
+        .chain([0xBF81_0000]) // s_endpgm
+        .collect::<Vec<u32>>();
         let native = NativeProgram {
             stage: HwStage::Ms,
             wave64: false,
@@ -3062,7 +3072,11 @@ mod tests {
             layout: vec![],
             used: vec![],
             io: StageIo::Ms(crate::native::MeshIo {
-                outputs: vec![],
+                outputs: if attribute {
+                    vec![crate::native::VsOutput { usage: crate::native::Usage::Generic, row: 1, param: 0, fp16: false, pack2: false }]
+                } else {
+                    vec![]
+                },
                 clip_cntl: 0,
                 threads: 32,
                 max_vertices: 32,
@@ -3084,7 +3098,9 @@ mod tests {
             usage: 0xF,
             half: false,
         };
-        let osg1 = container::signature(&[position], false);
+        let attr = SigElement { name: "TEXCOORD".into(), kind: 0, row: Some(1), ..position.clone() };
+        let outputs = if attribute { vec![position, attr] } else { vec![position] };
+        let osg1 = container::signature(&outputs, false);
         let bytes = crate::dxbc::build(&[(FourCC::OSG1, &osg1)]);
         let c = Container::parse(&bytes)?;
         let p = ir::build(&native.patched_code(), native.wave64, native.vgprs)?;
@@ -3252,6 +3268,37 @@ mod tests {
         assert!(triangle_mesh(TRIANGLE).unwrap().mesh_emulation.is_none());
     }
 
+    /// polaris-port: the depth-only form of an emulated mesh program
+    /// ([`lower::with_mesh_depth_only`]): of a program with an attribute beside its position, a
+    /// slot of the indices and the positions alone; of one with the position alone, the plain
+    /// form's. dxil.dll, where there is one, takes the compute form and its vertex shader.
+    #[test]
+    fn depth_only_form_keeps_the_position_alone() {
+        let emulated = |attribute: bool, depth_only: bool| {
+            lower::TEST_EMULATE_MESH.set(Some(true));
+            let make = || triangle_mesh_with(TRIANGLE, 4.0, attribute);
+            let ms = if depth_only { lower::with_mesh_depth_only(make) } else { make() };
+            lower::TEST_EMULATE_MESH.set(None);
+            ms.unwrap()
+        };
+        let plain = emulated(true, false);
+        let depth = emulated(true, true);
+        let bytes = |s: &HostShader| s.mesh_emulation.as_ref().unwrap().group_bytes;
+        // 32 index dwords, then 32 vertices of two rows, or of the position alone
+        assert_eq!(bytes(&plain), 32 * 4 + 32 * 32);
+        assert_eq!(bytes(&depth), 32 * 4 + 32 * 16);
+        assert_ne!(plain.dxil, depth.dxil);
+        assert_eq!(plain.user_data, depth.user_data);
+        // nothing to leave out: the same
+        assert_eq!(emulated(false, true).dxil, emulated(false, false).dxil);
+        #[cfg(windows)]
+        if let Ok(mut v) = super::validator::Validator::load(super::validator::Validator::default_path().as_deref()) {
+            v.validate(&mut depth.dxil.clone()).expect("depth-only compute form");
+            v.validate(&mut depth.mesh_emulation.as_ref().unwrap().vs.clone()).expect("depth-only vertex shader");
+            v.validate(&mut plain.dxil.clone()).expect("plain compute form with an attribute");
+        }
+    }
+
     /// polaris-port: the emulated triangle mesh program draws on the host GPU and on WARP,
     /// whether or not they have mesh shaders, as the mesh program does where they do: edge
     /// flags change nothing, the culling bit lights nothing. Three groups run two slots at a
@@ -3284,15 +3331,28 @@ mod tests {
                 continue;
             };
             // (and drawn indexed, `LEONIDA_MESH_EMU_INDEXED`)
-            for (prim, culled, indexed) in [
-                (TRIANGLE, false, false),
-                (TRIANGLE | EDGE_FLAGS, false, false),
-                (TRIANGLE | EDGE_FLAGS | CULL, true, false),
-                (TRIANGLE, false, true),
-                (TRIANGLE | EDGE_FLAGS | CULL, true, true),
+            // (and in the depth-only form, `LEONIDA_MESH_DEPTH_ONLY`, of a program with an
+            // attribute too)
+            for (prim, culled, indexed, depth_only) in [
+                (TRIANGLE, false, false, false),
+                (TRIANGLE | EDGE_FLAGS, false, false, false),
+                (TRIANGLE | EDGE_FLAGS | CULL, true, false, false),
+                (TRIANGLE, false, true, false),
+                (TRIANGLE | EDGE_FLAGS | CULL, true, true, false),
+                (TRIANGLE, false, false, true),
+                (TRIANGLE, false, true, true),
+                (TRIANGLE | EDGE_FLAGS | CULL, true, false, true),
             ] {
                 let was = lower::TEST_MESH_EMU_INDEXED.replace(Some(indexed));
-                let ms = emulated_triangle_mesh(prim);
+                let ms = if depth_only {
+                    lower::TEST_EMULATE_MESH.set(Some(true));
+                    let ms = lower::with_mesh_depth_only(|| triangle_mesh_with(prim, 4.0, true)).unwrap();
+                    lower::TEST_EMULATE_MESH.set(None);
+                    assert_eq!(ms.mesh_emulation.as_ref().unwrap().group_bytes, 32 * 4 + 32 * 16, "depth-only slot");
+                    ms
+                } else {
+                    emulated_triangle_mesh(prim)
+                };
                 let p = host
                     .emulated_mesh_pipelines(&ms, &ps)
                     .unwrap_or_else(|e| panic!("{label}: pipelines: {e}"));
@@ -3300,7 +3360,7 @@ mod tests {
                 if indexed && prim == TRIANGLE {
                     assert!(p.indexed, "{label}: a mesh program of vertex outputs alone is drawn indexed");
                 }
-                let label = &format!("{label}{}", if indexed { ", indexed" } else { "" });
+                let label = &format!("{label}{}{}", if indexed { ", indexed" } else { "" }, if depth_only { ", depth-only" } else { "" });
                 let texels = host
                     .draw_with(
                         &p.root,

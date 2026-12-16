@@ -1810,6 +1810,23 @@ loading screen to a black picture. The driver refused 204 different emulated mes
   wave64 hold no loop, and the barriers of `BatchCullPreSkinnedMeshlets` sit behind group-uniform conditions. Not
   found yet.
 
+- **(2026-12-16) Fewer inputs read per vertex.** Of the 35 pixel programs that still found no input row (the
+  vehicles' and mirrors' deferred programs), most read their f16 inputs with first halves (`v_interp_p1ll_f16`)
+  that a host interpolation replaces, so no vertex copies were needed. But the translator took any read of a first
+  half's result as a use of it as data, and two things read it that are no such use. A 16-bit first half that
+  writes the other half of the same register keeps this half, so it reads the old value. And any write over the
+  register reads the old value too, for the lanes outside EXEC. Those attributes were then read per vertex: two
+  `LEONIDA_VTX` columns for each channel (`PS_VehicleVariationDeferred` asked for 57 columns, with 12 rows free). Now the
+  old value of a VGPR that an instruction only writes counts as used only if that instruction's result is used
+  (`io::raise`). Offline (`translate --validate`, the RX 580's settings): 24 of the 35 translate and pass dxil.dll,
+  and 875 other pixel programs get smaller (the peds' deferred ones by 1 to 2%). None grows, and no new failure
+  appeared. The 11 left (`PS_VehicleLiveryOffComplexDirtOffDeferred*`, `PS_TexturedDeferredAlphaClipNC`,
+  `PS_MirrorReflectionTexturedDeferredAlphaClipNC`) read real first halves per vertex. Reading the corners from the
+  emulation's buffer would fit them, but that is not done. Not checked yet: a picture.
+- The 196 geometry programs that are refused ("an address in an SGPR that is no root parameter") are all
+  `GS_VoxelizeGeneric`. The runtime makes no host pipelines for the title's geometry stages anyway (`pipeline.rs`),
+  so translating them would change nothing.
+
 ## polaris-port: where an RX 580's frame went, and the emulated mesh executions (2026-12-03)
 
 RX 580 8 GB (Adrenalin, Windows 11), i5-9400F, 16 GB; `scripts/rx580` launchers (`-Wave32Shared`, the

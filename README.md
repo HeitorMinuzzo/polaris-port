@@ -88,7 +88,9 @@ What is still open:
 - **Some character and vehicle materials** failed to translate on a card without barycentrics ("no input row
   left", ~50 draws a frame): 309 of the game's 12,101 pixel shaders. The extra vertex inputs they need are now packed
   one column each into any free room (branch `polaris/overnight`, not yet tried in the game): offline, 274 of the 309
-  translate and pass the validator; the other 35 need more than the card's 32 input registers even packed.
+  translate and pass the validator. Of the 35 left, 24 more now translate and pass (2026-12-16): the f16 inputs
+  packed two to a register had made each other look read per vertex; the other 11 (vehicle livery and mirror
+  materials) need more than the card's 32 input registers even packed.
 - **Speed**: the card is busy almost the whole frame (about 228 ms of it), and nearly all of that is the game's own
   work: the runtime's own lists take about 10 ms. The largest part is the emulated mesh shaders: some 3,800 small
   draws a frame, each separated from the next by barriers, where the card waits until everything it was given is

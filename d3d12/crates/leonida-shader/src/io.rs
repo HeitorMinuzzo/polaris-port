@@ -476,7 +476,15 @@ pub fn raise(p: &Program, native: &NativeProgram) -> Result<Io, ShaderError> {
         .iter()
         .filter_map(|(s, i)| matches!(i, Interp::Interpolated { .. }).then_some(*s))
         .collect();
-    let mut used: FxHashSet<_> = p
+    // The old value of a VGPR an instruction writes, which lanes outside EXEC keep (a read the
+    // IR lists that is no operand: `operand_reads`), is used only if the instruction's result
+    // is. Counted as a use regardless, a 16-bit first half (`v_interp_p1ll_f16`, which keeps the
+    // other half of its register) made the first half before it in that register look read as
+    // data, as did any write over a first half's register: those attributes were then read
+    // per vertex, two input rows a channel on a host without barycentrics (the vehicles' and
+    // mirrors' deferred programs ran out of rows; the peds' ran 1-2% longer).
+    // (per instruction outside `folded`: its writes, and the old values it keeps)
+    let kept: Vec<(&Inst, Vec<Value>)> = p
         .blocks
         .iter()
         .enumerate()
@@ -487,13 +495,32 @@ pub fn raise(p: &Program, native: &NativeProgram) -> Result<Io, ShaderError> {
                 .map(move |(i, inst)| ((b, i), inst))
         })
         .filter(|(s, _)| !folded.contains(s))
-        .flat_map(|(_, inst)| inst.reads.iter().map(|r| r.1))
+        .map(|(_, inst)| {
+            let operands = operand_reads(p, inst);
+            let old = inst
+                .writes
+                .iter()
+                .filter(|(r, _)| matches!(r, Reg::V(_)) && !operands.contains(r))
+                .filter_map(|&(r, _)| inst.read(r))
+                .collect();
+            (inst, old)
+        })
+        .collect();
+    let mut used: FxHashSet<Value> = kept
+        .iter()
+        .flat_map(|(inst, old)| inst.reads.iter().map(|r| r.1).filter(|v| !old.contains(v)))
         .collect();
     loop {
         let before = used.len();
         for phi in p.blocks.iter().flat_map(|b| &b.phis) {
             if used.contains(&phi.value) {
                 used.extend(&phi.args);
+            }
+        }
+        // (backwards: a register's chain of old values settles in one pass)
+        for (inst, old) in kept.iter().rev() {
+            if !old.is_empty() && inst.writes.iter().any(|w| used.contains(&w.1)) {
+                used.extend(old);
             }
         }
         if used.len() == before {
@@ -772,6 +799,39 @@ mod tests {
                 ((0, 1), Interp::Weighted { attribute }),
                 ((0, 2), Interp::Weighted { attribute }),
             ]
+        );
+    }
+
+    #[test]
+    fn packed_f16_first_halves_do_not_make_each_other_weighted() {
+        // Two 16-bit attributes, low and high half of one register (as the vehicles' deferred
+        // programs pack them): the high first half keeps the low one's result, which is no
+        // use of that first half; both pairs stay host interpolations.
+        let p = program(&[
+            0xD742_0002,
+            0x0002_0000, // v_interp_p1ll_f16 v2, v0, attr0.x
+            0xD75A_0003,
+            0x040A_0200, // v_interp_p2_f16 v3, v1, attr0.x, v2
+            0xD742_0002,
+            0x0002_0140, // v_interp_p1ll_f16 v2, v0, attr0.y high
+            0xD75A_0004,
+            0x040A_0340, // v_interp_p2_f16 v4, v1, attr0.y, v2 high
+            0xF800_180F,
+            0x0403_0403, // exp mrt0, v3, v4, v3, v4 done vm
+            S_ENDPGM,
+        ]);
+        let input = PsInput {
+            fp16: true,
+            ..TEXCOORD
+        };
+        let io = raise(&p, &pixel(vec![input], 2)).unwrap();
+        assert_eq!(io.interps.len(), 2, "{:?}", io.interps);
+        assert!(
+            io.interps
+                .iter()
+                .all(|(_, i)| matches!(i, Interp::Interpolated { .. })),
+            "{:?}",
+            io.interps
         );
     }
 

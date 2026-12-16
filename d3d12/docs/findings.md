@@ -1823,6 +1823,15 @@ loading screen to a black picture. The driver refused 204 different emulated mes
   appeared. The 11 left (`PS_VehicleLiveryOffComplexDirtOffDeferred*`, `PS_TexturedDeferredAlphaClipNC`,
   `PS_MirrorReflectionTexturedDeferredAlphaClipNC`) read real first halves per vertex. Reading the corners from the
   emulation's buffer would fit them, but that is not done. Not checked yet: a picture.
+- **The RX 580's driver takes every pipeline the game drew with (2026-12-16).** The pipeline book of the earlier runs
+  (88,579 pipelines, 2,906 of them in `early-pipelines.txt`) was copied into a scratch cache. The drawn ones were
+  remade there with `leonida warm --these` (translations made afresh by this translator, the host's own caps:
+  waves of 64, no barycentrics, mesh programs emulated). 2,902 were made. The 4 left were compute programs of
+  several console waves of 32, and they are made with `LEONIDA_WAVE32_SHARED=1` or `LEONIDA_WAVE32_PAIRS=1` (the
+  launchers pass `-Wave32Shared`). So if any drawn pixel program fails dxil.dll ("interpolation mode that
+  differs"), the driver still takes it. Which of them are drawn was not looked up. Compile times with an empty driver cache, 5 processes at once:
+  median 0.15 s, 95th percentile 5 s, 710 over 1 s, one compute pipeline 165 s (1.8 s once in the driver's cache).
+  These are the hitches that `warm` before a run avoids.
 - The 196 geometry programs that are refused ("an address in an SGPR that is no root parameter") are all
   `GS_VoxelizeGeneric`. The runtime makes no host pipelines for the title's geometry stages anyway (`pipeline.rs`),
   so translating them would change nothing.

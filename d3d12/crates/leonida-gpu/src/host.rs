@@ -1534,6 +1534,8 @@ fn create() -> windows::core::Result<Host> {
             // (RDNA has waves of 32 and 64, the vendor's older cards of 64 alone.)
             let amd = crate::indirect::amd(&device);
             leonida_shader::emit::set_host_rdna(amd && o1.WaveLaneCountMin == 32 && o1.WaveLaneCountMax == 64);
+            // polaris-port: the older ones (waves of 64 alone) get the float forms checked on an RX 580.
+            leonida_shader::emit::set_host_gcn(amd && o1.WaveLaneCountMin == 64 && o1.WaveLaneCountMax == 64);
             // Leonida: on NVIDIA's cards the float forms checked there (`leonida_shader::emit::host_float`).
             leonida_shader::emit::set_host_nvidia(crate::pipeline::places::nvidia(&device));
         }

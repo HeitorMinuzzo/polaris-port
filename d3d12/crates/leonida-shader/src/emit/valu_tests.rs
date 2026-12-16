@@ -2509,6 +2509,178 @@ fn host_forms_give_what_the_spelled_out_ones_give() {
     assert!(differ.is_empty(), "{} cases differ:\n{}", differ.len(), differ.join("\n"));
 }
 
+/// polaris-port: the GPU vendor of this machine's hardware adapter (0 without one).
+fn card_vendor() -> u32 {
+    use windows::Win32::Graphics::Dxgi::*;
+    let Ok(host) = Host::new(false) else { return 0 };
+    // SAFETY: plain queries.
+    unsafe {
+        CreateDXGIFactory2::<IDXGIFactory4>(DXGI_CREATE_FACTORY_FLAGS(0))
+            .and_then(|f| f.EnumAdapterByLuid::<IDXGIAdapter1>(host.device.GetAdapterLuid()))
+            .and_then(|a| a.GetDesc1())
+            .map_or(0, |d| d.VendorId)
+    }
+}
+
+/// polaris-port: which of [`super::rdna`]'s forms give, on this AMD card, to the bit what the forms
+/// spelled out for every host give (as [`host_forms_give_what_the_spelled_out_ones_give`] does on
+/// NVIDIA's), each form and set of bits alone, `v_fract_f32` too. Says each one that differs; asserts
+/// nothing. Run on the card in question: `cargo test -p leonida-shader --lib amd_host_forms -- --ignored
+/// --nocapture`.
+#[test]
+#[ignore = "a survey of this machine's AMD card"]
+fn amd_host_forms_against_the_spelled_out_ones() {
+    if card_vendor() != 0x1002 {
+        eprintln!("not an AMD card; skipped");
+        return;
+    }
+    use super::rdna::{FRACT, LEGACY, MAX_MIN, MED3, ZERO_SIGN};
+    const ONE: u16 = 242;
+    const MINUS_ONE: u16 = 243;
+    const ZERO: u16 = 128;
+    let (a, b, c) = (vgpr(1), vgpr(2), vgpr(3));
+    let saturated = vop3_mod(0x110, 5, vgpr(1), vgpr(1), 0, 0, 0, 0, true);
+    let both = |x: [u32; 2], y: [u32; 2]| [x, y].concat();
+    let forms: [(&str, Vec<u32>, u32); 14] = [
+        ("v_max_f32", vop3(0x110, 0, a, b, 0).to_vec(), MAX_MIN),
+        ("v_min_f32", vop3(0x10F, 0, a, b, 0).to_vec(), MAX_MIN),
+        ("v_max3_f32", vop3(0x154, 0, a, b, c).to_vec(), MAX_MIN),
+        ("v_min3_f32", vop3(0x151, 0, a, b, c).to_vec(), MAX_MIN),
+        ("v_med3_f32 of x, 0, 1", vop3(0x157, 0, a, ZERO, ONE).to_vec(), MED3),
+        ("v_med3_f32 of 1, x, 0", vop3(0x157, 0, ONE, a, ZERO).to_vec(), MED3),
+        ("v_med3_f32 of 1, -1, x", vop3(0x157, 0, ONE, MINUS_ONE, a).to_vec(), MED3),
+        ("v_mul_legacy_f32", vop3(0x107, 0, a, b, 0).to_vec(), LEGACY),
+        ("v_mul_legacy_f32 of a value by itself", vop3(0x107, 0, a, a, 0).to_vec(), LEGACY),
+        ("v_mul_legacy_f32 by a constant", vop3(0x107, 0, a, MINUS_ONE, 0).to_vec(), LEGACY),
+        ("v_mul_legacy_f32 of a saturated value", both(saturated, vop3(0x107, 0, vgpr(5), b, 0)), LEGACY),
+        ("v_mad_legacy_f32", vop3(0x140, 0, a, b, c).to_vec(), LEGACY),
+        ("v_max_f32 of a v_mul_legacy_f32", both(vop3(0x107, 5, a, b, 0), vop3(0x110, 0, vgpr(5), c, 0)), LEGACY | MAX_MIN),
+        ("v_fract_f32", vop3(0x1A0, 0, a, 0, 0).to_vec(), FRACT),
+    ];
+    let values = [
+        0.0f32, -0.0, 1.0, -1.0, 0.3, -2.5e-7, -1e-9, 3e38, 1e-30, -1e-30, 1e-40,
+        f32::INFINITY, f32::NEG_INFINITY, f32::NAN,
+    ];
+    let mut cases = Vec::new();
+    for (i, x) in values.iter().enumerate() {
+        for (j, y) in values.iter().enumerate() {
+            let z = values[(3 * i + j) % values.len()];
+            cases.push([x.to_bits(), y.to_bits(), z.to_bits(), 0]);
+        }
+    }
+    for (name, body, bits) in forms {
+        let sets = if bits & LEGACY != 0 { vec![bits, bits | ZERO_SIGN] } else { vec![bits] };
+        for bits in sets {
+            let mut results: Vec<Vec<u32>> = Vec::new();
+            for bits in [0, bits] {
+                lower::TEST_RDNA.set(Some(bits));
+                let shader = build_valu_cs(&body);
+                lower::TEST_RDNA.set(None);
+                let mut all = Vec::new();
+                run_cases_on(&shader, &cases, &[("hardware", false)], |_, _, _, r| all.push(r));
+                results.push(all);
+            }
+            if results[0].is_empty() {
+                eprintln!("no hardware device; skipped");
+                return;
+            }
+            let mut differ = Vec::new();
+            let mut zeros = 0;
+            for (case, (&was, &is)) in cases.iter().zip(results[0].iter().zip(&results[1])) {
+                let (x, y) = (f32::from_bits(was), f32::from_bits(is));
+                if was == is || x.is_nan() && y.is_nan() {
+                    continue;
+                }
+                if x == 0.0 && y == 0.0 {
+                    zeros += 1;
+                } else {
+                    differ.push(format!("{:?}: {x} ({was:#x}), now {y} ({is:#x})", case.map(f32::from_bits)));
+                }
+            }
+            eprintln!(
+                "FORM {name} bits {bits}: {} cases, {} differ in value, {zeros} only in a zero's sign",
+                cases.len(),
+                differ.len()
+            );
+            for d in differ.iter().take(6) {
+                eprintln!("    {d}");
+            }
+        }
+    }
+}
+
+/// polaris-port: on an AMD card of waves of 64 alone (GCN) each of [`super::GCN_FLOAT_DEFAULT`]'s forms
+/// gives to the bit what the forms spelled out for every host give (any NaN for a NaN), a zero's sign
+/// included. Skipped on another card.
+#[test]
+fn gcn_default_forms_give_what_the_spelled_out_ones_give() {
+    if card_vendor() != 0x1002 {
+        eprintln!("not an AMD card; skipped");
+        return;
+    }
+    let gcn = Host::new(false).ok().is_some_and(|host| {
+        let mut o1 = windows::Win32::Graphics::Direct3D12::D3D12_FEATURE_DATA_D3D12_OPTIONS1::default();
+        // SAFETY: a plain query into a local of its size.
+        unsafe {
+            host.device.CheckFeatureSupport(
+                windows::Win32::Graphics::Direct3D12::D3D12_FEATURE_D3D12_OPTIONS1,
+                (&raw mut o1).cast(),
+                size_of_val(&o1) as u32,
+            )
+        }
+        .is_ok()
+            && o1.WaveLaneCountMin == 64
+    });
+    if !gcn {
+        eprintln!("not a GCN card; skipped");
+        return;
+    }
+    use super::rdna::{FRACT, MAX_MIN};
+    let bits = super::GCN_FLOAT_DEFAULT;
+    let (a, b, c) = (vgpr(1), vgpr(2), vgpr(3));
+    let forms: [(&str, Vec<u32>, u32); 5] = [
+        ("v_max_f32", vop3(0x110, 0, a, b, 0).to_vec(), MAX_MIN),
+        ("v_min_f32", vop3(0x10F, 0, a, b, 0).to_vec(), MAX_MIN),
+        ("v_max3_f32", vop3(0x154, 0, a, b, c).to_vec(), MAX_MIN),
+        ("v_min3_f32", vop3(0x151, 0, a, b, c).to_vec(), MAX_MIN),
+        ("v_fract_f32", vop3(0x1A0, 0, a, 0, 0).to_vec(), FRACT),
+    ];
+    let values = [
+        0.0f32, -0.0, 1.0, -1.0, 0.3, -2.5e-7, -1e-9, 3e38, 1e-30, -1e-30, 1e-40,
+        f32::INFINITY, f32::NEG_INFINITY, f32::NAN,
+    ];
+    let mut cases = Vec::new();
+    for (i, x) in values.iter().enumerate() {
+        for (j, y) in values.iter().enumerate() {
+            cases.push([x.to_bits(), y.to_bits(), values[(3 * i + j) % values.len()].to_bits(), 0]);
+        }
+    }
+    let mut differ = Vec::new();
+    for (name, body, form) in forms {
+        assert_ne!(bits & form, 0, "{name}: no longer a default form");
+        let mut results: Vec<Vec<u32>> = Vec::new();
+        for bits in [0, bits] {
+            lower::TEST_RDNA.set(Some(bits));
+            let shader = build_valu_cs(&body);
+            lower::TEST_RDNA.set(None);
+            let mut all = Vec::new();
+            run_cases_on(&shader, &cases, &[("hardware", false)], |_, _, _, r| all.push(r));
+            results.push(all);
+        }
+        if results[0].is_empty() {
+            eprintln!("no hardware device; skipped");
+            return;
+        }
+        for (case, (&was, &is)) in cases.iter().zip(results[0].iter().zip(&results[1])) {
+            let (x, y) = (f32::from_bits(was), f32::from_bits(is));
+            if !(was == is || x.is_nan() && y.is_nan()) {
+                differ.push(format!("{name} of {:?}: {x} ({was:#x}), now {y} ({is:#x})", case.map(f32::from_bits)));
+            }
+        }
+    }
+    assert!(differ.is_empty(), "{} cases differ:\n{}", differ.len(), differ.join("\n"));
+}
+
 /// Leonida: with `LEONIDA_LEGACY_PLAIN` a legacy multiply gives what the spelled-out form gives on
 /// this host and on WARP, for factors that are zeros of either sign, ones, tiny and huge values,
 /// infinities and no number, but for the sign of a zero (the plain product's, where the spelled-out

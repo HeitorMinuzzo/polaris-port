@@ -2644,6 +2644,14 @@ pub fn set_host_rdna(on: bool) {
 
 static HOST_NVIDIA: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+static HOST_GCN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// polaris-port: tells the translator that the host's shaders run on AMD GCN hardware (waves of 64
+/// alone: Polaris, Vega), where [`super::gcn_float`]'s forms are written.
+pub fn set_host_gcn(on: bool) {
+    HOST_GCN.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
 /// Leonida: tells the translator that the host's shaders run on NVIDIA hardware
 /// ([`super::host_float`]: its forms were checked on such a card only).
 pub fn set_host_nvidia(on: bool) {
@@ -2657,7 +2665,7 @@ thread_local! {
 }
 
 /// The bits of [`super::rdna`] that count on this host: [`super::rdna_float`]'s on AMD's RDNA cards,
-/// [`super::host_float`]'s on NVIDIA's, none on others.
+/// [`super::gcn_float`]'s on its GCN ones, [`super::host_float`]'s on NVIDIA's, none on others.
 pub(super) fn host_rdna() -> u32 {
     #[cfg(test)]
     if let Some(bits) = TEST_RDNA.get() {
@@ -2665,6 +2673,8 @@ pub(super) fn host_rdna() -> u32 {
     }
     if HOST_RDNA.load(std::sync::atomic::Ordering::Relaxed) {
         super::rdna_float()
+    } else if HOST_GCN.load(std::sync::atomic::Ordering::Relaxed) {
+        super::gcn_float()
     } else if HOST_NVIDIA.load(std::sync::atomic::Ordering::Relaxed) {
         super::host_float()
     } else {

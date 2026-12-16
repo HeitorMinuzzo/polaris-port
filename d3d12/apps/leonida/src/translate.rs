@@ -256,6 +256,8 @@ pub fn run(
     }
     // `LEONIDA_HOST_RDNA=1`: as for an AMD RDNA card (`LEONIDA_RDNA_FLOAT`).
     leonida_shader::emit::set_host_rdna(std::env::var_os("LEONIDA_HOST_RDNA").is_some_and(|v| v == "1"));
+    // `LEONIDA_HOST_GCN=1`: as for an AMD GCN card, waves of 64 alone (`LEONIDA_GCN_FLOAT`).
+    leonida_shader::emit::set_host_gcn(std::env::var_os("LEONIDA_HOST_GCN").is_some_and(|v| v == "1"));
     // `LEONIDA_HOST_BARYCENTRICS=0`: as for a host without barycentrics (AMD Polaris), as the
     // runtime does on such a card; pairs then get the stage that writes them.
     if std::env::var_os("LEONIDA_HOST_BARYCENTRICS").is_some_and(|v| v == "0") {

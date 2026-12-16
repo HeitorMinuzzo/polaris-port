@@ -169,6 +169,11 @@
 # -MipBias X      X added to the LOD bias of the title's samplers (LEONIDA_MIP_BIAS; VODKA): 1 reads textures a
 #                 level smaller, less memory traffic for the RX 580, blurrier; 0.5 half of that. Shadows and point
 #                 samplers are kept, and the shaders' immediate samplers too. The log says how many changed.
+# -Record         records one frame for `leonida replay` (docs/replay.md; LEONIDA_RECORD) into
+#                 %LOCALAPPDATA%\Leonida\captures\capture-<n>: when the file captures\go appears
+#                 (rx580\Gravar-Agora.cmd makes it), or -RecordAt seconds after the start. ~9 GB; the game stands
+#                 still some seconds while it copies the card's memory. "frame recorder: the frame is captured" in
+#                 the log, or failed.txt in the folder.
 #                 A timing test: the picture is wrong in the phases that leave something out.
 #                 All of it is a starting point, not a measurement on an RX 580: compare with the F3 panel.
 param(
@@ -214,6 +219,8 @@ param(
     [ValidateRange(0, 5)][int]$AbThreads = 0,
     [ValidateRange(0, 3)][int]$PresentsAhead = 0,
     [switch]$AbPresents,
+    [switch]$Record,
+    [ValidateRange(0, 3600)][int]$RecordAt = 0,
     [switch]$NoHeatHaze,
     [switch]$NoDepthOfField,
     [switch]$NoDarkEdges,
@@ -328,6 +335,16 @@ if ($AbPresents) {
     $weak.LEONIDA_AB = if ($weak.LEONIDA_AB) { $weak.LEONIDA_AB + ',LEONIDA_PRESENTS_AHEAD' } else { '10,LEONIDA_PRESENTS_AHEAD' }
     $held = if ($PresentsAhead -gt 0) { $PresentsAhead } else { 2 }
     Write-Host "-AbPresents: at most $held frames of ours on the card, and no hold, in turns of 10 s (LEONIDA_PRESENTS_AHEAD)"
+}
+if ($Record) {
+    $captures = Join-Path $env:LOCALAPPDATA 'Leonida\captures'
+    New-Item -ItemType Directory -Force $captures | Out-Null
+    # (a go file left from an earlier run would start the capture at once)
+    Remove-Item (Join-Path $captures 'go') -ErrorAction SilentlyContinue
+    $weak.LEONIDA_RECORD = $captures
+    if ($RecordAt -gt 0) { $weak.LEONIDA_RECORD_AT = "$RecordAt" }
+    $when = if ($RecordAt -gt 0) { "$RecordAt s after the start" } else { 'when Gravar-Agora.cmd makes the go file' }
+    Write-Host "-Record: one frame recorded into $captures, $when (LEONIDA_RECORD)"
 }
 if ($NoHeatHaze) { $weak.LEONIDA_HEAT_HAZE = '0' }
 if ($NoDepthOfField) { $weak.LEONIDA_DEPTH_OF_FIELD = '0' }

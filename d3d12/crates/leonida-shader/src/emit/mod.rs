@@ -137,7 +137,7 @@ use crate::{ShaderError, io, ir, resource, structure};
 
 pub use bitcode::census;
 pub use sampler::StaticSampler;
-pub use lower::{PixelMask, emulate_mesh, host_settings, mesh_emu_indexed, mesh_emu_vs_for, mesh_emu_vs_indexed, needs_own_mesh_vs, set_emulate_mesh, set_host_barycentrics, set_host_inline_rt, set_host_max_wave, set_host_min_wave, set_host_nvidia, set_host_rdna, take_pack_why, with_pixel_mask};
+pub use lower::{PixelMask, emulate_mesh, host_settings, mesh_emu_indexed, mesh_emu_vs_for, mesh_emu_vs_indexed, needs_own_mesh_vs, set_emulate_mesh, set_host_barycentrics, set_host_inline_rt, set_host_max_wave, set_host_min_wave, set_host_gcn, set_host_nvidia, set_host_rdna, take_pack_why, with_pixel_mask};
 
 /// The row of its output signature a translated vertex or mesh program (`dxil`, as [`translate`]
 /// makes it) writes `SV_Position` in: where a pixel program translated for the console's sample
@@ -486,6 +486,32 @@ pub fn host_float() -> u32 {
         parse_set(value.as_deref(), HOST_FLOAT_DEFAULT, HOST_FLOAT_ALL)
     })
 }
+
+/// polaris-port: on an AMD GCN card (waves of 64 alone: Polaris, Vega; [`set_host_gcn`]), which of
+/// [`rdna`]'s forms are written all the same. Each was run on an RX 580 against the forms spelled out
+/// for every host (`valu_tests::amd_host_forms_against_the_spelled_out_ones`, 16 Dec): max and min,
+/// the legacy product with its zero's sign ([`rdna::ZERO_SIGN`]) and fract gave the same bits in every
+/// case; med3 of a value between 0 and 1 gave a denormal where the spelled-out form gives 0, so it is
+/// left out. Before, such a card got none of them (neither RDNA's nor NVIDIA's). `LEONIDA_GCN_FLOAT`:
+/// a set of those bits (decimal or `0x` hex); unset: [`GCN_FLOAT_DEFAULT`], `0` none (as before).
+///
+/// Counted offline over the title's 25,642 programs (`LEONIDA_SHADER_CENSUS`, 16 Dec): max, min and
+/// fract alone (9) take 2.6% of the host instructions out (selects -4.8%, bitcasts -5.8%) and make no
+/// program longer; the exact legacy product (27) trades comparisons for absolute values and a minimum
+/// (+1.3% in all, though an absolute value is a free source modifier on AMD's cards), so it is left
+/// to a replay on the card to decide (`LEONIDA_GCN_FLOAT=27`).
+///
+/// Part of the translation: the shader cache keys on it ([`host_settings`]).
+pub fn gcn_float() -> u32 {
+    static BITS: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    *BITS.get_or_init(|| {
+        let value = std::env::var("LEONIDA_GCN_FLOAT").ok();
+        parse_set(value.as_deref(), GCN_FLOAT_DEFAULT, rdna::ALL | rdna::ZERO_SIGN)
+    })
+}
+
+/// [`gcn_float`] when unset: of the forms the RX 580 gives to the bit, those that shorten every program.
+pub const GCN_FLOAT_DEFAULT: u32 = rdna::MAX_MIN | rdna::FRACT;
 
 /// What [`host_float`] may hold.
 pub const HOST_FLOAT_ALL: u32 = rdna::MAX_MIN | rdna::LEGACY | rdna::MED3 | rdna::ZERO_SIGN;
